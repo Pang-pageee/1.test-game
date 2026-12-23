@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="app" content="virtual-town-login">
+<title>Virtual Town 입장</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Do+Hyeon&family=Noto+Sans+KR:wght@400;600&display=swap">
+<style>
+/* ── 색: 여기만 바꾸면 전체에 적용됩니다 ── */
+:root{--ink:#22302a;--card:#fffdf6;--line:#d8d6c6;--go:#1f7a55;--bg:#79b263;--red:#c9372f;--blue:#2662bb;--warn:#a32d2d}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:12px;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans KR",sans-serif}
+button{font:inherit;color:inherit;border:0;border-radius:12px;background:#ece9d9;cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+form{background:var(--card);border-radius:18px;padding:16px 20px;width:min(760px,100%);display:grid;gap:12px}
+h1{font:400 28px/1.1 "Do Hyeon",sans-serif;margin:0}
+label,.lb{display:block;font-weight:600;margin-bottom:4px}
+#who{display:grid;grid-template-columns:1fr 1fr;gap:12px 22px;align-items:end}
+#nick{width:100%;height:48px;font:18px "Noto Sans KR",sans-serif;border:2px solid var(--line);border-radius:12px;padding:0 12px;background:#fff;color:var(--ink)}
+#teams{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#teams button{color:#fff;font:400 19px/1.2 "Do Hyeon",sans-serif;min-height:60px;border:4px solid transparent}
+#teams span{display:block;font:14px "Noto Sans KR",sans-serif}
+#t-red{background:var(--red)}#t-blue{background:var(--blue)}
+#teams [aria-pressed=true],#looks [aria-pressed=true]{border-color:var(--ink)}
+#teams button:disabled{opacity:.4;cursor:not-allowed}
+#looks{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
+#looks button{position:relative;padding:2px;border:4px solid transparent;height:62px}
+#looks svg{display:block;width:100%;height:100%}
+#looks span{display:none}
+#looks button:disabled{cursor:not-allowed;background:#f3f1e6}
+#looks button:disabled svg{opacity:.22}
+#looks button:disabled span{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;line-height:1.2;font-weight:600;color:#4a524d;word-break:keep-all}
+#end{display:flex;gap:14px;align-items:center;min-height:52px}
+#go{flex:none;white-space:nowrap;background:var(--go);color:#fff;font:400 21px "Do Hyeon",sans-serif;min-height:52px;padding:0 34px}
+#go:disabled{opacity:.5;cursor:default}
+#err{color:var(--warn);word-break:keep-all}#hint{font-size:14px;line-height:1.35;word-break:keep-all}#err:not(:empty)+#hint{display:none}
+@media(max-width:560px){#who{grid-template-columns:1fr}#looks{grid-template-columns:repeat(4,1fr)}}
+@media(min-width:561px) and (max-height:430px){form{padding:10px 20px;gap:8px}#lk .lb{position:absolute;clip-path:inset(50%)}#looks button{height:58px}}
+</style>
+</head>
+<body>
+<form id="form">
+  <h1>Virtual Town 입장</h1>
+  <div id="who">
+    <div><label for="nick">닉네임</label><input id="nick" type="text" maxlength="8" autocomplete="off" placeholder="2~8자"></div>
+    <div id="teams">
+      <button type="button" id="t-red" aria-pressed="false">레드팀<span></span></button>
+      <button type="button" id="t-blue" aria-pressed="false">블루팀<span></span></button>
+    </div>
+  </div>
+  <div id="lk"><span class="lb">캐릭터</span><div id="looks"></div></div>
+  <div id="end"><button id="go" disabled>입장하기</button><span id="err" role="alert"></span><span id="hint">나갔다 다시 온 분은 쓰던 닉네임만 넣고 입장하면 이어집니다.</span></div>
+</form>
+<script>
+/* Virtual Town 입장 화면 (GitHub Pages용).
+   QR 주소의 g(게임 서버)와 s(입장 코드)를 읽어 서버에 입장을 신청하고, 허락되면 게임 화면으로 넘어갑니다.
+   운영자 비밀번호 같은 비밀 정보는 이 파일에 쓰지 마세요. 누구나 볼 수 있습니다. */
+
+/* 캐릭터 16종. 개수와 순서는 게임의 public/index.html에 있는 LOOK과 같아야 합니다. */
+const LOOK=[
+  {skin:'#f2c7a0',hair:'#3a2a22',top:'#f0b429',leg:'#3e4a5a',hat:0},{skin:'#d99b6c',hair:'#1f1b1b',top:'#2f9e78',leg:'#e8e0cc',hat:1},
+  {skin:'#f7d9bd',hair:'#b5673e',top:'#fffdf6',leg:'#5b4a7d',hat:2},{skin:'#8f5a3c',hair:'#221a18',top:'#e58bb0',leg:'#33403a',hat:0},
+  {skin:'#f2c7a0',hair:'#e8c25a',top:'#7d5bbe',leg:'#d8c9a5',hat:1},{skin:'#c98659',hair:'#4a3327',top:'#8fc1b5',leg:'#4a4e57',hat:2},
+  {skin:'#f7d9bd',hair:'#6b6f78',top:'#c98b3a',leg:'#2f4a3e',hat:0},{skin:'#a86d47',hair:'#2b2230',top:'#d9e26a',leg:'#5a4636',hat:1},
+  {skin:'#f7d9bd',hair:'#2a2320',top:'#7ec8f0',leg:'#3a4660',hat:3},{skin:'#c98659',hair:'#2b1d18',top:'#ff9b6a',leg:'#4b5a4a',hat:4},
+  {skin:'#8f5a3c',hair:'#15110f',top:'#f7e07a',leg:'#6a4a7a',hat:2},{skin:'#f2c7a0',hair:'#9a4a2c',top:'#4a4e57',leg:'#cfc2a4',hat:3},
+  {skin:'#d99b6c',hair:'#5a5f6b',top:'#c7a6e8',leg:'#2f3a44',hat:0},{skin:'#f7d9bd',hair:'#d98a3a',top:'#3f8f6a',leg:'#e8e0cc',hat:4},
+  {skin:'#6f432c',hair:'#1a1412',top:'#fffdf6',leg:'#8a5a3a',hat:3},{skin:'#f2c7a0',hair:'#f0dca0',top:'#a8643c',leg:'#3f4a46',hat:4}];
+
+const $=i=>document.getElementById(i),q=new URLSearchParams(location.search);
+const code=q.get('s')||'',host=(q.get('g')||'').toLowerCase();
+/* 아무 서버로나 넘어가지 않도록 게임 서버 주소만 허용합니다 */
+const ok=/^[a-z0-9-]+\.trycloudflare\.com$/.test(host);
+const KEY='vt-login';let ws,look=null,chosen=false,team=null,tries=0,done=false,token=null;
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.host===host)token=d.token}catch{}
+const save=t=>{token=t;try{t?localStorage.setItem(KEY,JSON.stringify({host,token:t})):localStorage.removeItem(KEY)}catch{}};
+const err=t=>{$('err').textContent=t};
+
+const face=L=>`<svg viewBox="0 0 60 64" aria-hidden="true"><path d="M14 64c0-16 6-22 16-22s16 6 16 22z" fill="${L.top}"/><circle cx="30" cy="27" r="17" fill="${L.skin}"/><path d="M12 27a18 18 0 0 1 36 0c-6-7-12-9-18-9s-12 2-18 9z" fill="${L.hair}"/>${L.hat===1?`<rect x="9" y="14" width="42" height="5" rx="2" fill="${L.top}"/>`:L.hat===2?`<circle cx="14" cy="11" r="7" fill="${L.hair}"/><circle cx="46" cy="11" r="7" fill="${L.hair}"/>`:L.hat===3?`<path d="M46 22c12 4 11 22 5 30-1-10-3-18-7-22z" fill="${L.hair}"/>`:L.hat===4?`<rect x="11" y="13" width="38" height="6" rx="3" fill="${L.leg}"/><circle cx="30" cy="7" r="6" fill="${L.leg}"/>`:''}<circle cx="24" cy="29" r="2.2"/><circle cx="36" cy="29" r="2.2"/></svg>`;
+$('looks').innerHTML=LOOK.map((L,i)=>`<button type="button" data-i="${i}" aria-label="캐릭터 ${i+1}" aria-pressed="false">${face(L)}<span>이미 선택됨</span></button>`).join('');
+const pickLook=i=>{look=i;[...$('looks').children].forEach((b,k)=>b.setAttribute('aria-pressed',k===i))};
+$('looks').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled){chosen=true;pickLook(+b.dataset.i);err('')}};
+const teams=['red','blue'],tb=t=>$('t-'+t);
+const pickTeam=t=>{team=t;teams.forEach(k=>tb(k).setAttribute('aria-pressed',k===t))};
+teams.forEach(t=>tb(t).onclick=()=>{pickTeam(t);err('')});
+$('nick').oninput=()=>err('');
+
+/* 서버가 보내는 메시지 */
+const H={
+  lobby(m){
+    teams.forEach(t=>{const full=m[t]>=m.max;tb(t).disabled=full;tb(t).lastElementChild.textContent=full?`${m.max}명 마감`:`${m[t]} / ${m.max}명`;if(full&&team===t)pickTeam(null)});
+    const taken=m.looks||[];
+    [...$('looks').children].forEach((b,k)=>{const x=taken.includes(k);b.disabled=x;b.setAttribute('aria-label',`캐릭터 ${k+1}${x?' 이미 선택됨':''}`)});
+    if(look===null?chosen:!taken.includes(look))return;
+    if(chosen){pickLook(null);return err('고른 캐릭터를 다른 분이 먼저 선택했습니다. 다른 캐릭터를 골라 주세요.')}
+    const free=LOOK.map((_,k)=>k).filter(k=>!taken.includes(k));pickLook(free.length?free[Math.floor(Math.random()*free.length)]:null)},
+  /* 입장 허락: 게임 화면으로 이동 */
+  you(m){done=true;save(m.token);$('go').disabled=true;err('');$('hint').textContent='입장했습니다. 게임 화면으로 이동합니다.';location.replace(`https://${host}/?s=${encodeURIComponent(code)}#t=${encodeURIComponent(m.token)}`)},
+  no(m){$('go').disabled=false;err(m.why);if(m.field==='name')$('nick').focus()},
+  gone(){save(null);$('go').disabled=false}
+};
+$('form').onsubmit=e=>{e.preventDefault();const n=$('nick').value.trim();
+  if([...n].length<2||[...n].length>8){err('닉네임은 2~8자로 입력해 주세요.');return $('nick').focus()}
+  if(!ws||ws.readyState!==1)return err('서버에 연결하는 중입니다. 잠시 후 다시 눌러 주세요.');
+  $('nick').blur();$('go').disabled=true;ws.send(JSON.stringify({t:'join',code,name:n,look,team}))};
+function connect(){ws=new WebSocket(`wss://${host}/ws`);
+  ws.onopen=()=>{tries=0;if(/연결/.test($('err').textContent))err('');if(token)ws.send(JSON.stringify({t:'back',token}));else $('go').disabled=false};
+  ws.onmessage=e=>{if(done)return;const m=JSON.parse(e.data);H[m.t]?.(m)};
+  ws.onclose=()=>{if(done)return;tries++;$('go').disabled=true;err(tries<3?'서버에 연결하는 중입니다.':'게임 서버에 연결되지 않습니다. 운영자 화면의 QR 코드를 다시 스캔해 주세요.');setTimeout(connect,Math.min(5000,800*tries))}}
+/* 뒤로 가기로 돌아오면 처음부터 다시 연결 */
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+if(!ok||!code)err('운영자 화면의 QR 코드를 스캔해서 들어와 주세요.');
+else{if(q.has('k'))err('운영자가 내보냈거나 세션이 끝났습니다.');connect()}
+</script>
+</body>
+</html>
