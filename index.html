@@ -28,10 +28,6 @@ label,.lb{display:block;font-weight:600;margin-bottom:4px}
 #looks{display:grid;grid-template-columns:repeat(8,1fr);gap:6px}
 #looks button{position:relative;padding:2px;border:4px solid transparent;height:62px}
 #looks svg{display:block;width:100%;height:100%}
-#looks span{display:none}
-#looks button:disabled{cursor:not-allowed;background:#f3f1e6}
-#looks button:disabled svg{opacity:.22}
-#looks button:disabled span{position:absolute;inset:0;display:grid;place-items:center;font-size:12px;line-height:1.2;font-weight:600;color:#4a524d;word-break:keep-all}
 #end{display:flex;gap:14px;align-items:center;min-height:52px}
 #go{flex:none;white-space:nowrap;background:var(--go);color:#fff;font:400 21px "Do Hyeon",sans-serif;min-height:52px;padding:0 34px}
 #go:disabled{opacity:.5;cursor:default}
@@ -60,28 +56,29 @@ label,.lb{display:block;font-weight:600;margin-bottom:4px}
 
 /* 캐릭터 16종. 개수와 순서는 게임의 public/index.html에 있는 LOOK과 같아야 합니다. */
 const LOOK=[
-  {skin:'#f2c7a0',hair:'#3a2a22',top:'#f0b429',leg:'#3e4a5a',hat:0},{skin:'#d99b6c',hair:'#1f1b1b',top:'#2f9e78',leg:'#e8e0cc',hat:1},
-  {skin:'#f7d9bd',hair:'#b5673e',top:'#fffdf6',leg:'#5b4a7d',hat:2},{skin:'#8f5a3c',hair:'#221a18',top:'#e58bb0',leg:'#33403a',hat:0},
-  {skin:'#f2c7a0',hair:'#e8c25a',top:'#7d5bbe',leg:'#d8c9a5',hat:1},{skin:'#c98659',hair:'#4a3327',top:'#8fc1b5',leg:'#4a4e57',hat:2},
-  {skin:'#f7d9bd',hair:'#6b6f78',top:'#c98b3a',leg:'#2f4a3e',hat:0},{skin:'#a86d47',hair:'#2b2230',top:'#d9e26a',leg:'#5a4636',hat:1},
-  {skin:'#f7d9bd',hair:'#2a2320',top:'#7ec8f0',leg:'#3a4660',hat:3},{skin:'#c98659',hair:'#2b1d18',top:'#ff9b6a',leg:'#4b5a4a',hat:4},
-  {skin:'#8f5a3c',hair:'#15110f',top:'#f7e07a',leg:'#6a4a7a',hat:2},{skin:'#f2c7a0',hair:'#9a4a2c',top:'#4a4e57',leg:'#cfc2a4',hat:3},
-  {skin:'#d99b6c',hair:'#5a5f6b',top:'#c7a6e8',leg:'#2f3a44',hat:0},{skin:'#f7d9bd',hair:'#d98a3a',top:'#3f8f6a',leg:'#e8e0cc',hat:4},
-  {skin:'#6f432c',hair:'#1a1412',top:'#fffdf6',leg:'#8a5a3a',hat:3},{skin:'#f2c7a0',hair:'#f0dca0',top:'#a8643c',leg:'#3f4a46',hat:4}];
+  {skin:'#f7d9bd',hair:'#3a2a22',top:'#f0b429',leg:'#3e4a5a',hat:0},{skin:'#fbe3cf',hair:'#1f1b1b',top:'#2f9e78',leg:'#e8e0cc',hat:1},
+  {skin:'#f5d2b3',hair:'#b5673e',top:'#fffdf6',leg:'#5b4a7d',hat:2},{skin:'#fadcc6',hair:'#221a18',top:'#e58bb0',leg:'#33403a',hat:0},
+  {skin:'#f7d9bd',hair:'#e8c25a',top:'#7d5bbe',leg:'#d8c9a5',hat:1},{skin:'#fbe3cf',hair:'#4a3327',top:'#8fc1b5',leg:'#4a4e57',hat:2},
+  {skin:'#f5d2b3',hair:'#6b6f78',top:'#c98b3a',leg:'#2f4a3e',hat:0},{skin:'#fadcc6',hair:'#2b2230',top:'#d9e26a',leg:'#5a4636',hat:1},
+  {skin:'#f7d9bd',hair:'#2a2320',top:'#7ec8f0',leg:'#3a4660',hat:3},{skin:'#fbe3cf',hair:'#2b1d18',top:'#ff9b6a',leg:'#4b5a4a',hat:4},
+  {skin:'#f5d2b3',hair:'#15110f',top:'#f7e07a',leg:'#6a4a7a',hat:2},{skin:'#fadcc6',hair:'#9a4a2c',top:'#4a4e57',leg:'#cfc2a4',hat:3},
+  {skin:'#f7d9bd',hair:'#5a5f6b',top:'#c7a6e8',leg:'#2f3a44',hat:0},{skin:'#fbe3cf',hair:'#d98a3a',top:'#3f8f6a',leg:'#e8e0cc',hat:4},
+  {skin:'#f5d2b3',hair:'#1a1412',top:'#fffdf6',leg:'#8a5a3a',hat:3},{skin:'#fadcc6',hair:'#f0dca0',top:'#a8643c',leg:'#3f4a46',hat:4}];
 
 const $=i=>document.getElementById(i),q=new URLSearchParams(location.search);
 const code=q.get('s')||'',host=(q.get('g')||'').toLowerCase();
 /* 아무 서버로나 넘어가지 않도록 게임 서버 주소만 허용합니다 */
 const ok=/^[a-z0-9-]+\.trycloudflare\.com$/.test(host);
-const KEY='vt-login';let ws,look=null,chosen=false,team=null,tries=0,done=false,token=null;
+const KEY='vt-login';let ws,look=null,team=null,tries=0,done=false,token=null;
 try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.host===host)token=d.token}catch{}
 const save=t=>{token=t;try{t?localStorage.setItem(KEY,JSON.stringify({host,token:t})):localStorage.removeItem(KEY)}catch{}};
 const err=t=>{$('err').textContent=t};
 
 const face=L=>`<svg viewBox="0 0 60 64" aria-hidden="true"><path d="M14 64c0-16 6-22 16-22s16 6 16 22z" fill="${L.top}"/><circle cx="30" cy="27" r="17" fill="${L.skin}"/><path d="M12 27a18 18 0 0 1 36 0c-6-7-12-9-18-9s-12 2-18 9z" fill="${L.hair}"/>${L.hat===1?`<rect x="9" y="14" width="42" height="5" rx="2" fill="${L.top}"/>`:L.hat===2?`<circle cx="14" cy="11" r="7" fill="${L.hair}"/><circle cx="46" cy="11" r="7" fill="${L.hair}"/>`:L.hat===3?`<path d="M46 22c12 4 11 22 5 30-1-10-3-18-7-22z" fill="${L.hair}"/>`:L.hat===4?`<rect x="11" y="13" width="38" height="6" rx="3" fill="${L.leg}"/><circle cx="30" cy="7" r="6" fill="${L.leg}"/>`:''}<circle cx="24" cy="29" r="2.2"/><circle cx="36" cy="29" r="2.2"/></svg>`;
-$('looks').innerHTML=LOOK.map((L,i)=>`<button type="button" data-i="${i}" aria-label="캐릭터 ${i+1}" aria-pressed="false">${face(L)}<span>이미 선택됨</span></button>`).join('');
+$('looks').innerHTML=LOOK.map((L,i)=>`<button type="button" data-i="${i}" aria-label="캐릭터 ${i+1}" aria-pressed="false">${face(L)}</button>`).join('');
 const pickLook=i=>{look=i;[...$('looks').children].forEach((b,k)=>b.setAttribute('aria-pressed',k===i))};
-$('looks').onclick=e=>{const b=e.target.closest('button');if(b&&!b.disabled){chosen=true;pickLook(+b.dataset.i);err('')}};
+pickLook(Math.floor(Math.random()*LOOK.length));
+$('looks').onclick=e=>{const b=e.target.closest('button');if(b){pickLook(+b.dataset.i);err('')}};
 const teams=['red','blue'],tb=t=>$('t-'+t);
 const pickTeam=t=>{team=t;teams.forEach(k=>tb(k).setAttribute('aria-pressed',k===t))};
 teams.forEach(t=>tb(t).onclick=()=>{pickTeam(t);err('')});
@@ -91,11 +88,7 @@ $('nick').oninput=()=>err('');
 const H={
   lobby(m){
     teams.forEach(t=>{const full=m[t]>=m.max;tb(t).disabled=full;tb(t).lastElementChild.textContent=full?`${m.max}명 마감`:`${m[t]} / ${m.max}명`;if(full&&team===t)pickTeam(null)});
-    const taken=m.looks||[];
-    [...$('looks').children].forEach((b,k)=>{const x=taken.includes(k);b.disabled=x;b.setAttribute('aria-label',`캐릭터 ${k+1}${x?' 이미 선택됨':''}`)});
-    if(look===null?chosen:!taken.includes(look))return;
-    if(chosen){pickLook(null);return err('고른 캐릭터를 다른 분이 먼저 선택했습니다. 다른 캐릭터를 골라 주세요.')}
-    const free=LOOK.map((_,k)=>k).filter(k=>!taken.includes(k));pickLook(free.length?free[Math.floor(Math.random()*free.length)]:null)},
+  },
   /* 입장 허락: 게임 화면으로 이동 */
   you(m){done=true;save(m.token);$('go').disabled=true;err('');$('hint').textContent='입장했습니다. 게임 화면으로 이동합니다.';location.replace(`https://${host}/?s=${encodeURIComponent(code)}#t=${encodeURIComponent(m.token)}`)},
   no(m){$('go').disabled=false;err(m.why);if(m.field==='name')$('nick').focus()},

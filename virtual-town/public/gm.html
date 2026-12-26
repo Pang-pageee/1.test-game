@@ -1,0 +1,55 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>Virtual Town 운영자</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--ink:#22302a;--card:#fffdf6;--go:#1f7a55}*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#79b263;color:var(--ink);font:16px/1.5 "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+main{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;padding:16px;max-width:1240px;margin:auto}
+section{background:var(--card);border-radius:16px;padding:16px}h1{font-size:24px;margin:0 0 8px}h2{font-size:18px;margin:0 0 10px}
+button,select{font:inherit;min-height:44px;border:0;border-radius:10px;background:#ece9d9;color:inherit;padding:6px 12px;cursor:pointer}select{width:100%}
+button:focus-visible,select:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#qr{width:100%;display:block;border-radius:10px;background:#fff}#url{font-size:14px;overflow-wrap:anywhere}
+#doors{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}#doors button{line-height:1.3}#doors small{display:block}#doors [aria-pressed=true]{background:var(--go);color:#fff}
+#cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.t{border-radius:12px;padding:12px;color:#fff}.red{background:#a92f2b}.blue{background:#2459a8}.t h2{margin:0}
+.r{display:flex;gap:6px;align-items:center;margin-top:6px;background:rgba(255,255,255,.94);color:var(--ink);border-radius:10px;padding:4px 4px 4px 12px}.r b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.r.off b{opacity:.5}.r button{padding:4px 10px;font-size:14px}
+#map{width:100%;background:#9fcb84;border-radius:12px;margin-top:12px}.row{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}#msg{min-height:24px;color:#a32d2d}.right{display:grid;gap:16px;align-content:start}
+#tm{display:grid;grid-template-columns:220px 1fr;gap:16px;align-items:center}#tbox{background:var(--ink);color:#fff;border-radius:12px;padding:12px;text-align:center}#tbox b{display:block;font-size:52px;line-height:1.1;font-variant-numeric:tabular-nums;color:#ffcf4a}#tbox.last{background:#a32d2d}#tm .row{margin-top:0;margin-bottom:8px}.set label{display:flex;align-items:center;gap:6px;flex-direction:row-reverse}#tm input[type=number]{font:inherit;width:76px;height:44px;border:2px solid #d8d6c6;border-radius:10px;padding:0 8px;background:#fff;color:inherit}#pre{display:flex;gap:6px;flex-wrap:wrap}.chk{display:flex;gap:8px;align-items:center;min-height:32px}.chk input{width:20px;height:20px}.go{background:var(--go);color:#fff;padding:6px 26px}button:disabled,input:disabled{opacity:.4;cursor:default}#terr{margin:0;color:#a32d2d}#terr:empty{display:none}
+@media(max-width:1000px){#tm{grid-template-columns:1fr}}
+#score{display:grid;grid-template-columns:1fr 1fr;gap:12px}.s{border-radius:12px;padding:10px 12px;color:#fff;text-align:center}.s b{display:block;font-size:52px;line-height:1.1;font-variant-numeric:tabular-nums}.s div{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:6px}.s button{padding:6px 2px;color:var(--ink);font-weight:600}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+</style></head><body><main>
+<section><h1>Virtual Town</h1><img id="qr" alt="참가자 입장 QR 코드"><p id="url"></p><label for="addr">접속 주소</label><select id="addr"></select><p id="how"></p><p id="msg" role="status">연결하는 중</p></section>
+<div class="right"><section><h2>게임관 (눌러서 열고 닫습니다)</h2><div id="doors"></div><div class="row"><button id="openall">모두 열기</button><button id="closeall">모두 닫기</button><button id="home">모두 광장으로</button><button id="reset">새 세션 만들기</button></div></section>
+<section><h2>타이머</h2><div id="tm"><div id="tbox"><small id="ts">꺼짐</small><b id="tc" role="timer">10:00</b></div><div>
+<div class="row set"><label>분<input id="tmin" type="number" inputmode="numeric" min="0" max="600" value="10"></label><label>초<input id="tsec" type="number" inputmode="numeric" min="0" max="59" value="0"></label><span id="pre"><button data-m="3">3분</button><button data-m="5">5분</button><button data-m="10">10분</button><button data-m="15">15분</button><button data-m="20">20분</button><button data-m="30">30분</button></span></div>
+<div class="row"><button id="tgo" class="go">시작</button><button id="tpause">일시정지</button><button id="tm1">−1분</button><button id="tp1">+1분</button><button id="tstop">타이머 끄기</button></div>
+<label class="chk"><input type="checkbox" id="tclose" checked>시간이 끝나면 게임관을 모두 닫고 광장으로 보내기</label><p id="terr" role="alert"></p></div></div></section>
+<section><h2>점수판</h2><div id="score"><div class="s red">레드팀<b id="s-red" role="status" aria-label="레드팀 점수">0</b><div><button data-t="red" data-a="-10" aria-label="레드팀 10점 빼기">−10</button><button data-t="red" data-a="-1" aria-label="레드팀 1점 빼기">−1</button><button data-t="red" data-a="1" aria-label="레드팀 1점 더하기">+1</button><button data-t="red" data-a="10" aria-label="레드팀 10점 더하기">+10</button></div></div><div class="s blue">블루팀<b id="s-blue" role="status" aria-label="블루팀 점수">0</b><div><button data-t="blue" data-a="-10" aria-label="블루팀 10점 빼기">−10</button><button data-t="blue" data-a="-1" aria-label="블루팀 1점 빼기">−1</button><button data-t="blue" data-a="1" aria-label="블루팀 1점 더하기">+1</button><button data-t="blue" data-a="10" aria-label="블루팀 10점 더하기">+10</button></div></div></div><div class="row"><button id="score0">점수 0으로</button></div></section>
+<section><div id="cols"><div class="t red"><h2 id="hr">레드팀 0 / 7</h2><div id="lr"></div></div><div class="t blue"><h2 id="hb">블루팀 0 / 7</h2><div id="lb"></div></div></div><svg id="map" viewBox="0 0 80 60" role="img" aria-label="참가자 위치"></svg></section></div></main>
+<script>
+const $=i=>document.getElementById(i),key=location.hash.slice(1);let ws,code='',login='',dots={};
+const say=t=>$('msg').textContent=t,send=m=>ws.readyState===1&&ws.send(JSON.stringify(m));
+/* 두 번 눌러 확인 */
+function twice(b,f){const t=b.textContent;let h;b.onclick=()=>{if(b.dataset.ok){clearTimeout(h);b.dataset.ok='';b.textContent=t;f()}else{b.dataset.ok=1;b.textContent='한 번 더 누르기';h=setTimeout(()=>{b.dataset.ok='';b.textContent=t},3000)}}}
+function qr(){const b=$('addr').value;$('qr').src=`/qr?key=${encodeURIComponent(key)}&base=${encodeURIComponent(b)}&c=${code}&l=${login?1:0}`;$('how').textContent=b.startsWith('https:')?'참가자는 5G, LTE, Wi-Fi 어디서든 QR을 스캔해 들어올 수 있습니다.':'참가자는 이 컴퓨터와 같은 Wi-Fi에서 QR을 스캔합니다.';$('url').textContent=login&&b.endsWith('.trycloudflare.com')?login:`${b}/?s=${code}`}
+$('addr').onchange=qr;let net='';$('home').onclick=()=>send({t:'home'});$('openall').onclick=()=>send({t:'doors',open:true});twice($('closeall'),()=>send({t:'doors',open:false}));
+/* 타이머: 남은 시간은 서버가 정하고 여기서는 표시만 한다 */
+let tm={state:'off',left:0,end:0};const want=()=>Math.trunc(+$('tmin').value||0)*60+Math.trunc(+$('tsec').value||0),mmss=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+function tick(){const s=tm.state,on=s==='run'||s==='pause',v=s==='off'?Math.max(0,want()):Math.ceil((s==='run'?Math.max(0,tm.end-Date.now()):tm.left)/1000);$('tc').textContent=mmss(v);$('ts').textContent={off:'꺼짐',run:'진행 중',pause:'일시정지',end:'시간 종료'}[s];$('tbox').className=s!=='off'&&v<=10?'last':'';
+ $('tgo').disabled=on;$('tpause').disabled=$('tm1').disabled=$('tp1').disabled=!on;$('tstop').disabled=s==='off';$('tpause').textContent=s==='pause'?'계속하기':'일시정지';for(const e of document.querySelectorAll('.set input,.set button,#tclose'))e.disabled=on}
+setInterval(tick,200);$('pre').onclick=e=>{const b=e.target.closest('button');if(b){$('tmin').value=b.dataset.m;$('tsec').value=0;$('terr').textContent='';tick()}};
+$('tgo').onclick=()=>{const s=want();if(+$('tmin').value<0||+$('tsec').value<0||s<1||s>36000)return $('terr').textContent='1초에서 600분 사이로 정해 주세요.';$('terr').textContent='';send({t:'timer',do:'start',sec:s,close:$('tclose').checked})};
+$('tpause').onclick=()=>send({t:'timer',do:tm.state==='pause'?'resume':'pause'});$('tm1').onclick=()=>send({t:'timer',do:'add',sec:-60});$('tp1').onclick=()=>send({t:'timer',do:'add',sec:60});twice($('tstop'),()=>send({t:'timer',do:'stop'}));
+$('score').onclick=e=>{const b=e.target.closest('button');if(b)send({t:'score',team:b.dataset.t,add:+b.dataset.a})};twice($('score0'),()=>send({t:'score0'}));twice($('reset'),()=>send({t:'reset'}));
+$('doors').innerHTML=[1,2,3,4].map(n=>`<button data-n="${n}">제${n} 게임관<small>잠김</small></button>`).join('');
+$('doors').onclick=e=>{const b=e.target.closest('button');if(b)send({t:'door',n:+b.dataset.n,open:b.getAttribute('aria-pressed')!=='true'})};
+$('map').innerHTML='<rect y="27" width="80" height="6" fill="#c4c5bb"/><rect x="37" width="6" height="60" fill="#c4c5bb"/><rect x="28" y="21" width="24" height="18" fill="#ead9b5"/>'+[[10,8,'#f0b429'],[56,8,'#2f9e78'],[10,40,'#7d5bbe'],[56,40,'#4a4e57']].map((h,i)=>`<rect x="${h[0]}" y="${h[1]}" width="14" height="12" fill="${h[2]}"/><text x="${h[0]+7}" y="${h[1]+8.5}" text-anchor="middle" font-size="7" fill="#fff">${i+1}</text>`).join('')+'<g id="dots"></g>';
+const H={gmok(m){code=m.code;login=m.login||'';const l=/^(localhost|127\.)/.test(location.hostname)?m.addresses:[location.origin,...m.addresses.filter(a=>a!==location.origin)];const was=net===m.net?$('addr').value:'';net=m.net;$('addr').replaceChildren(...(l.length?l:[location.origin]).map(a=>new Option(a,a)));if(was&&l.includes(was))$('addr').value=was;qr();say(net==='wait'?'인터넷 주소를 만드는 중입니다. 준비되면 QR이 바뀝니다.':net==='fail'?'인터넷 주소를 만들지 못했습니다. 검은 창의 안내를 확인해 주세요.':'')},
+no(m){say(m.why)},
+timer(m){tm={state:m.state,left:m.left,end:Date.now()+m.left};tick()},
+score(m){$('s-red').textContent=m.red;$('s-blue').textContent=m.blue},
+roster(m){H.score(m.scores);H.timer(m.timer);m.doors.forEach((d,i)=>{const b=$('doors').children[i];b.setAttribute('aria-pressed',d);b.lastChild.textContent=d?'열림':'잠김'});
+ for(const[t,k,n]of[['red','r','레드팀'],['blue','b','블루팀']]){const l=m.players.filter(p=>p.team===t);$('h'+k).textContent=`${n} ${l.length} / 7`;$('l'+k).replaceChildren(...l.map(p=>{const d=document.createElement('div');d.className='r'+(p.on?'':' off');const b=document.createElement('b');b.textContent=p.name+(p.on?'':' (끊김)');const c=document.createElement('button');c.textContent='팀 변경';c.onclick=()=>send({t:'team',id:p.id,team:t==='red'?'blue':'red'});const x=document.createElement('button');x.textContent='내보내기';twice(x,()=>send({t:'kick',id:p.id}));d.append(b,c,x);return d}))}
+ $('dots').replaceChildren(...m.players.filter(p=>p.on).map(p=>{const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('r',1.3);c.setAttribute('fill',p.team==='red'?'#d63b36':'#2b6fd0');c.setAttribute('stroke','#fff');c.setAttribute('stroke-width',.4);c.setAttribute('cx',p.x);c.setAttribute('cy',p.z);dots[p.id]=c;return c}))},
+p(m){for(const[i,x,z]of m.p){dots[i]?.setAttribute('cx',x);dots[i]?.setAttribute('cy',z)}}};
+function go(){ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');ws.onopen=()=>ws.send(JSON.stringify({t:'gm',key}));ws.onmessage=e=>{const m=JSON.parse(e.data);H[m.t]?.(m)};ws.onclose=()=>{say('서버와 연결이 끊겼습니다. 다시 연결하는 중');setTimeout(go,1500)}}
+go();
+</script></body></html>

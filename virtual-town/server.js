@@ -1,0 +1,123 @@
+/* Virtual Town 서버: 입장, 팀 정원, 위치 동기화, 게임관 문, GM 권한 */
+import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';import {spawn} from 'node:child_process';
+import {WebSocketServer} from 'ws';import QR from 'qrcode';
+const ROOT=path.join(path.dirname(fileURLToPath(import.meta.url)),'public'),PORT=+process.env.PORT||3000;
+const GM_KEY=process.env.GM_KEY||crypto.randomBytes(9).toString('base64url');
+const newToken=()=>crypto.randomBytes(18).toString('base64url');
+const newCode=()=>crypto.randomBytes(4).toString('hex');
+let code=process.env.SESSION_CODE||newCode();
+const MAX=7,LOOKS=16,AWAY=(+process.env.AWAY_SECONDS||180)*1000,SPEED=4.5,players=new Map(),gms=new Set();
+/* 팀 점수: 운영자만 바꾼다. 0~9999 */
+const scores={red:0,blue:0},scoreMsg=()=>({t:'score',...scores});
+/* 타이머: 남은 시간의 기준은 서버. state는 off, run, pause, end */
+const timer={state:'off',left:0,end:0,close:true};let timerH;
+const timerMsg=()=>({t:'timer',state:timer.state,left:timer.state==='run'?Math.max(0,timer.end-Date.now()):timer.left});
+function setTimer(state,left=0){clearTimeout(timerH);timer.state=state;timer.left=left;if(state==='run'){timer.end=Date.now()+left;timerH=setTimeout(timeUp,left)}}
+function timeUp(){setTimer('end');if(timer.close)closeHalls([0,1,2,3]);sync();console.log('타이머 종료')}
+/* 문을 닫고 안에 있던 사람은 광장으로 보낸다 */
+function closeHalls(l){for(const i of l)doors[i]=false;for(const p of players.values())if(l.some(i=>inside(p,HALLS[i])))home(p)}
+const doors=[false,false,false,false],HALLS=[[10,8,1],[56,8,1],[10,40,-1],[56,40,-1]].map(([x,z,s])=>({x0:x,x1:x+14,z0:z,z1:z+12,cx:x+7,dz:s>0?z+11.8:z+.2}));
+/* 시작 위치: 레드는 짝수, 블루는 홀수 자리 (index.html의 SPAWN과 같은 계산) */
+const spawnAt=i=>{const a=(i+.5)/14*Math.PI*2;return{x:40+Math.cos(a)*5.4,z:30+Math.sin(a)*5.4}};
+const count=t=>[...players.values()].filter(p=>p.team===t).length;
+const freeSlot=t=>{for(let i=t==='red'?0:1;i<14;i+=2)if(![...players.values()].some(p=>p.slot===i))return i;return -1};
+const send=(ws,m)=>ws&&ws.readyState===1&&ws.send(JSON.stringify(m));
+const pub=p=>({id:p.id,name:p.name,look:p.look,team:p.team,slot:p.slot,on:!!p.ws,x:p.x,z:p.z,yaw:p.yaw});
+/* 끊긴 지 오래된 자리(기본 3분)는 팀이 꽉 찼을 때 새 참가자에게 내준다 */
+const away=p=>!p.ws&&Date.now()-p.off>AWAY,busy=t=>[...players.values()].filter(p=>p.team===t&&!away(p)).length;
+const lobby=()=>({t:'lobby',red:busy('red'),blue:busy('blue'),max:MAX,login});
+const roster=()=>({t:'roster',players:[...players.values()].map(pub),doors,scores,timer:timerMsg()});
+const all=m=>{for(const w of wss.clients)if(w.role)send(w,m)};
+const sync=()=>{all(roster());for(const w of wss.clients)if(!w.role)send(w,lobby())};
+const home=p=>{Object.assign(p,spawnAt(p.slot));send(p.ws,{t:'tp',x:p.x,z:p.z,home:true})};
+const inside=(p,h)=>p.x>h.x0&&p.x<h.x1&&p.z>h.z0&&p.z<h.z1;
+function addresses(){const a=[];for(const[n,l]of Object.entries(os.networkInterfaces()))for(const i of l||[])if(i.family==='IPv4'&&!i.internal)a.push({ip:i.address,s:(/virtual|vmware|vethernet|docker|wsl|tailscale|zerotier|bridge|br-|utun/i.test(n)?10:0)+(i.address.startsWith('192.168.')?0:i.address.startsWith('10.')?1:i.address.startsWith('169.254.')?20:3)});
+  return[...(tunnel?[tunnel]:[]),...a.sort((x,y)=>x.s-y.s).map(x=>`http://${x.ip}:${PORT}`)]}
+/* 인터넷 접속 모드: cloudflared가 임시 https 주소를 만들어 이 서버로 연결한다 */
+const ONLINE=process.argv.includes('--online');let tunnel='',tstate=ONLINE?'wait':'off';
+/* 입장 화면: GitHub Pages에 올린 index.html. 열리는지 확인한 뒤에만 쓰고, 안 열리면 게임 안의 입장 화면을 쓴다 */
+const LOGIN_URL=process.env.LOGIN_URL??'https://pang-pageee.github.io/1.test-game/';let login='';
+async function checkLogin(){if(!tunnel||!LOGIN_URL)return;let u='';try{const r=await fetch(LOGIN_URL,{signal:AbortSignal.timeout(8000),cache:'no-store'});if(r.ok&&(await r.text()).includes('virtual-town-login'))u=LOGIN_URL}catch{}
+  if(u!==login){login=u;console.log(u?`\nGitHub 입장 화면을 씁니다.\n  ${u}\n`:'\nGitHub 입장 화면이 열리지 않아 게임 안의 입장 화면을 씁니다.\n');tellGm()}}
+const entry=b=>login&&b===tunnel?`${login}?s=${code}&g=${new URL(tunnel).host}`:`${b}/?s=${code}`;
+const gmInfo=()=>({t:'gmok',addresses:addresses(),code,net:tstate,login:login&&entry(tunnel)});
+const tellGm=()=>{for(const w of wss.clients)if(w.role==='gm')send(w,gmInfo())};
+function openTunnel(){const dir=path.dirname(ROOT),bin=process.env.CLOUDFLARED||['cloudflared.exe','cloudflared'].map(n=>path.join(dir,n)).find(f=>fs.existsSync(f))||'cloudflared';
+  const c=spawn(bin,['tunnel','--no-autoupdate','--url',`http://127.0.0.1:${PORT}`],{stdio:['ignore','pipe','pipe'],windowsHide:true});let buf='',log='',done=false;
+  const fail=why=>{if(done)return;done=true;tunnel='';tstate='fail';console.log(`\n인터넷 주소가 끊겼거나 만들지 못했습니다. ${why}\n${log.trim().split('\n').slice(-4).join('\n')}\n이 창을 닫고 다시 실행해 주세요.\n`);tellGm()};
+  const hear=d=>{log=(log+d).slice(-4000);if(tunnel)return;buf=(buf+d).slice(-4000);const m=buf.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/);if(m){tunnel=m[0];tstate='on';checkLogin();setInterval(checkLogin,60000);console.log(`\n인터넷 주소가 준비되었습니다. 운영자 화면의 QR 코드로 5G나 LTE에서도 들어올 수 있습니다.\n  ${tunnel}\n`);tellGm()}};
+  c.stdout.on('data',hear);c.stderr.on('data',hear);c.on('error',()=>fail('cloudflared 파일을 찾지 못했습니다.'));c.on('exit',()=>fail(''));
+  const kill=()=>{done=true;c.kill()};process.on('exit',kill);for(const s of['SIGINT','SIGTERM','SIGHUP'])process.on(s,()=>{kill();process.exit()})}
+
+const TYPE={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'};
+const server=http.createServer(async(q,r)=>{try{
+  const u=new URL(q.url,'http://x');r.setHeader('X-Content-Type-Options','nosniff');r.setHeader('Referrer-Policy','no-referrer');
+  if(u.pathname==='/qr'){if(u.searchParams.get('key')!==GM_KEY){r.writeHead(403);return r.end()}
+    const b=u.searchParams.get('base')||'';if(!/^https?:\/\/[^\s/]+$/.test(b)){r.writeHead(400);return r.end()}
+    r.writeHead(200,{'Content-Type':'image/svg+xml','Cache-Control':'no-store'});return r.end(await QR.toString(entry(b),{type:'svg',margin:2,errorCorrectionLevel:'M'}))}
+  let f=decodeURIComponent(u.pathname);f=f==='/'?'/index.html':f==='/gm'?'/gm.html':f;
+  if(f==='/solo'){r.writeHead(302,{Location:'/solo/'});return r.end()}
+  /* 혼자 하는 추리 게임에는 사건 정답이 있다. 공개 폴더 밖에 두고 서버 컴퓨터에서만 연다 */
+  let base=ROOT;if(f.startsWith('/solo/')){if(!(/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(q.headers.host||'')&&/^(::1|(::ffff:)?127\.0\.0\.1)$/.test(q.socket.remoteAddress||''))){r.writeHead(403,{'Content-Type':'text/plain; charset=utf-8'});return r.end('서버 컴퓨터에서만 열 수 있습니다.')}
+    base=path.join(path.dirname(ROOT),'solo');f=f.slice(5);if(f==='/')f='/index.html'}
+  const p=path.normalize(path.join(base,f));
+  if(!p.startsWith(base+path.sep)||!fs.existsSync(p)||!fs.statSync(p).isFile()){r.writeHead(404,{'Content-Type':'text/plain; charset=utf-8'});return r.end('없는 주소입니다.')}
+  r.writeHead(200,{'Content-Type':TYPE[path.extname(p)]||'application/octet-stream','Cache-Control':f.startsWith('/vendor/')?'max-age=86400':'no-cache'});fs.createReadStream(p).pipe(r)
+}catch{r.writeHead(400);r.end()}});
+
+const wss=new WebSocketServer({server,path:'/ws',maxPayload:2048});
+wss.on('connection',ws=>{ws.alive=true;ws.n=0;ws.on('pong',()=>ws.alive=true);ws.on('error',()=>{});send(ws,lobby());
+  ws.on('message',raw=>{if(++ws.n>60)return;let m;try{m=JSON.parse(raw)}catch{return}if(!m||typeof m!=='object')return;
+    if(ws.role==='player')return play(ws.p,m,ws);if(ws.role==='gm')return gm(ws,m);
+    if(m.t==='gm'){if(m.key!==GM_KEY)return send(ws,{t:'no',why:'운영자 주소가 올바르지 않습니다.'});ws.role='gm';send(ws,gmInfo());return send(ws,roster())}
+    if(m.t==='back'){const p=[...players.values()].find(p=>p.token===m.token);if(!p)return send(ws,{t:'gone'});return enter(ws,p)}
+    if(m.t==='join'){const no=(why,field)=>send(ws,{t:'no',why,field});
+      if(m.code!==code)return no('만료된 입장 주소입니다. 화면의 QR 코드를 다시 스캔해 주세요.');
+      const name=String(m.name||'').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e]/g,'').trim().normalize('NFC');
+      if([...name].length<2||[...name].length>8)return no('닉네임은 2~8자로 입력해 주세요.','name');
+      /* 연결이 끊긴 사람의 닉네임이면 그 자리를 그대로 이어받는다. 접속 정보는 새로 발급한다 */
+      const old=[...players.values()].find(p=>p.name.toLowerCase()===name.toLowerCase());
+      if(old?.ws)return no('지금 접속 중인 닉네임입니다. 방금 나갔다면 15초쯤 뒤에 다시 눌러 주세요.','name');
+      if(old){old.token=newToken();return enter(ws,old,true)}
+      if(!['red','blue'].includes(m.team))return no('팀을 골라 주세요.','team');
+      const look=m.look;if(!Number.isInteger(look)||look<0||look>=LOOKS)return no('캐릭터를 골라 주세요.','look');
+      let slot=freeSlot(m.team);if(slot<0){const g=[...players.values()].filter(p=>p.team===m.team&&away(p)).sort((a,b)=>a.off-b.off)[0];if(g){players.delete(g.id);slot=freeSlot(m.team)}}
+      if(slot<0)return no('이 팀은 7명이 모두 찼습니다. 다른 팀을 골라 주세요.','team');
+      const p={id:crypto.randomBytes(4).toString('hex'),token:newToken(),name,look,team:m.team,slot,yaw:.785,at:Date.now(),...spawnAt(slot)};
+      players.set(p.id,p);enter(ws,p)}});
+  ws.on('close',()=>{if(ws.p&&ws.p.ws===ws){ws.p.ws=null;ws.p.off=Date.now();sync()}})});
+function enter(ws,p,again){if(p.ws&&p.ws!==ws){send(p.ws,{t:'moved'});p.ws.role=null;p.ws.p=null;p.ws.close()}
+  p.ws=ws;ws.p=p;ws.role='player';p.at=Date.now();send(ws,{t:'you',token:p.token,me:pub(p),again});sync()}
+function play(p,m,ws){if(m.t!=='m'||p.ws!==ws)return;const{x,z,yaw}=m;if(![x,z,yaw].every(Number.isFinite))return;
+  const now=Date.now(),dt=Math.min(1,(now-p.at)/1000),d=Math.hypot(x-p.x,z-p.z);p.at=now;
+  const viaDoor=HALLS.some((h,i)=>doors[i]&&Math.hypot(p.x-h.cx,p.z-h.dz)<4.6&&Math.hypot(x-h.cx,z-h.dz)<4.6);
+  const to={x,z},locked=HALLS.some((h,i)=>!doors[i]&&inside(to,h));
+  if(x<0||x>80||z<0||z>60||locked||(d>SPEED*dt*1.5+1&&!viaDoor))return send(ws,{t:'tp',x:p.x,z:p.z});
+  p.x=x;p.z=z;p.yaw=yaw}
+function setTeam(p,team){if(!['red','blue'].includes(team)||p.team===team)return true;const s=freeSlot(team);if(s<0)return false;p.team=team;p.slot=s;send(p.ws,{t:'you',token:p.token,me:pub(p)});home(p);return true}
+function gm(ws,m){const p=players.get(m.id);
+  if(m.t==='door'&&HALLS[m.n-1]){if(m.open)doors[m.n-1]=true;else closeHalls([m.n-1]);sync()}
+  if(m.t==='doors'){if(m.open)doors.fill(true);else closeHalls([0,1,2,3]);sync()}
+  if(m.t==='timer'){const now=timerMsg().left,s=timer.state,on=s==='run'||s==='pause';
+    if(m.do==='start'&&!on&&Number.isInteger(m.sec)&&m.sec>0&&m.sec<=36000){timer.close=m.close!==false;setTimer('run',m.sec*1000)}
+    if(m.do==='pause'&&s==='run')setTimer('pause',now);
+    if(m.do==='resume'&&s==='pause')setTimer('run',now);
+    if(m.do==='add'&&on&&Number.isInteger(m.sec)&&Math.abs(m.sec)<=3600&&now+m.sec*1000>0&&now+m.sec*1000<=36e6)setTimer(s,now+m.sec*1000);
+    if(m.do==='stop')setTimer('off');
+    all(timerMsg())}
+  if(m.t==='team'&&p){if(!setTeam(p,m.team))send(ws,{t:'no',why:'그 팀은 7명이 모두 찼습니다.'});sync()}
+  if(m.t==='kick'&&p){send(p.ws,{t:'gone',kicked:true});if(p.ws){p.ws.role=null;p.ws.p=null}p.ws=null;players.delete(p.id);sync()}
+  if(m.t==='home'){for(const q of players.values())home(q);sync()}
+  if(m.t==='score'&&['red','blue'].includes(m.team)&&Number.isInteger(m.add)&&Math.abs(m.add)<=1000){scores[m.team]=Math.min(9999,Math.max(0,scores[m.team]+m.add));all(scoreMsg());console.log(`점수 레드 ${scores.red} : ${scores.blue} 블루`)}
+  if(m.t==='score0'){scores.red=scores.blue=0;all(scoreMsg())}
+  if(m.t==='reset'){setTimer('off');scores.red=scores.blue=0;for(const q of players.values()){send(q.ws,{t:'gone',kicked:true});if(q.ws){q.ws.role=null;q.ws.p=null}}players.clear();doors.fill(false);code=newCode();tellGm();sync()}
+  console.log(new Date().toLocaleTimeString('ko-KR'),'GM',m.t,m.n??p?.name??'')}
+setInterval(()=>{all({t:'p',p:[...players.values()].filter(p=>p.ws).map(p=>[p.id,+p.x.toFixed(2),+p.z.toFixed(2),+p.yaw.toFixed(2)])})},80);
+setInterval(()=>{for(const w of wss.clients)w.n=0},1000);
+setInterval(()=>{for(const w of wss.clients)if(!w.role)send(w,lobby())},5000);
+setInterval(()=>{for(const w of wss.clients){if(!w.alive){w.terminate();continue}w.alive=false;w.ping()}},8000);
+server.on('error',e=>{console.error(e.code==='EADDRINUSE'?`이미 실행 중이거나 ${PORT}번을 다른 프로그램이 쓰고 있습니다.`:e.message);process.exit(1)});
+server.listen(PORT,()=>{const u=`http://localhost:${PORT}/gm#${GM_KEY}`;console.log(`\nVirtual Town 서버가 켜졌습니다.\n\n운영자 화면(참가자에게 알려주지 마세요):\n  ${u}\n\n태블릿에서 운영할 때(같은 Wi-Fi):\n  ${addresses()[0]?addresses()[0]+'/gm#'+GM_KEY:'(네트워크 없음)'}\n\n참가자는 운영자 화면의 QR 코드로 입장합니다.\n\n끄려면 이 창을 닫으세요.\n`);
+  if(ONLINE)openTunnel();
+  if(process.argv.includes('--open')){const[c,a]=process.platform==='win32'?['cmd',['/c','start','',u]]:process.platform==='darwin'?['open',[u]]:['xdg-open',[u]];spawn(c,a,{stdio:'ignore',detached:true}).on('error',()=>{}).unref()}});
