@@ -136,6 +136,15 @@ body.timed #note{top:106px}body.inner #timer{top:134px}
 #ask p{margin:0 0 16px;font:400 24px/1.3 "Do Hyeon",sans-serif;word-break:keep-all}#ask div{display:grid;grid-template-columns:1fr 1fr;gap:10px}#ask button{min-height:52px;font:400 20px "Do Hyeon",sans-serif}#askyes{background:var(--go);color:#fff}
 </style>
 <div id="ask" role="dialog" aria-labelledby="asktext" hidden><p id="asktext"></p><div><button id="askno">아니요</button><button id="askyes">입장하기</button></div></div>
+<style>
+/* 게임관 전환: 원이 닫혔다가 큰 공간으로 열린다 */
+#warp{position:absolute;inset:0;overflow:hidden;pointer-events:none;display:grid;place-items:center}
+#warp i{position:absolute;left:50%;top:50%;width:250vmax;height:250vmax;margin:-125vmax;border-radius:50%;border:0 solid #1c272d;transition:border-width .4s ease-in}
+#warp.shut{pointer-events:auto}#warp.shut i{border-width:125vmax}
+#warp b{position:relative;font:400 clamp(34px,7vw,72px)/1.2 "Do Hyeon",sans-serif;color:var(--sun);opacity:0;transform:scale(.7);transition:opacity .2s,transform .5s}
+#warp.shut b{opacity:1;transform:none;transition-delay:.25s}
+</style>
+<div id="warp" aria-hidden="true"><i></i><b></b></div>
 <div id="off" role="status" hidden>연결이 끊겼습니다. 다시 연결하는 중</div>
 <div id="join" hidden><form id="jform"><h2>Virtual Town 입장</h2>
 <div><label for="nick">닉네임</label><input id="nick" type="text" maxlength="8" autocomplete="off" placeholder="2~8자"><div id="teams"><button type="button" id="t-red" aria-pressed="false">레드팀<span></span></button><button type="button" id="t-blue" aria-pressed="false">블루팀<span></span></button></div></div>
@@ -355,14 +364,14 @@ $('home').onclick=()=>{goHome();say('광장으로 돌아왔습니다.')};
 
 /* ── 조작 ── */
 const keys={},K={KeyW:'u',ArrowUp:'u',KeyS:'d',ArrowDown:'d',KeyA:'l',ArrowLeft:'l',KeyD:'r',ArrowRight:'r'};
-addEventListener('keydown',e=>{if(e.key==='Escape'){game.close();closeAsk()}if(asking){if(e.code==='KeyE'&&!e.repeat)$('askyes').click();return}if(/range|select|text/.test(e.target.type)||game.busy())return;if(K[e.code]){keys[K[e.code]]=1;e.preventDefault()}if(e.code==='KeyE'&&!e.repeat)act()});
+addEventListener('keydown',e=>{if(e.key==='Escape'){game.close();closeAsk()}if(warping)return;if(asking){if(e.code==='KeyE'&&!e.repeat)$('askyes').click();return}if(/range|select|text/.test(e.target.type)||game.busy())return;if(K[e.code]){keys[K[e.code]]=1;e.preventDefault()}if(e.code==='KeyE'&&!e.repeat)act()});
 addEventListener('keyup',e=>{if(K[e.code])keys[K[e.code]]=0});
 /* 터치 이동: 누르고 있으면 손가락 쪽으로 계속 걷고, 짧게 누르면 그 자리까지 걷는다 */
 const touch={id:null,sx:0,sy:0,t:0},stage=$('stage'),P=new T.Vector3();let goal=null,stuck=0;
 const mark2=new T.Mesh(new T.RingGeometry(.28,.45,24),new T.MeshBasicMaterial({color:'#fffdf6',transparent:true,opacity:.9,depthTest:false}));mark2.rotation.x=-Math.PI/2;mark2.renderOrder=7;mark2.visible=false;S.add(mark2);
 function aim(){const r=stage.getBoundingClientRect();P.set((touch.sx-r.left)/r.width*2-1,1-(touch.sy-r.top)/r.height*2,-1).unproject(cam);const k=P.y/V.y;goal={x:P.x-V.x*k,z:P.z-V.z*k}}
 const release=()=>{touch.id=null;goal=null};
-stage.onpointerdown=e=>{if(touch.id!==null||e.button>0||game.busy()||asking)return;touch.id=e.pointerId;touch.sx=e.clientX;touch.sy=e.clientY;touch.t=performance.now();stuck=0;try{stage.setPointerCapture(e.pointerId)}catch{}aim()};
+stage.onpointerdown=e=>{if(touch.id!==null||e.button>0||game.busy()||asking||warping)return;touch.id=e.pointerId;touch.sx=e.clientX;touch.sy=e.clientY;touch.t=performance.now();stuck=0;try{stage.setPointerCapture(e.pointerId)}catch{}aim()};
 stage.onpointermove=e=>{if(e.pointerId===touch.id){touch.sx=e.clientX;touch.sy=e.clientY}};
 stage.onpointerup=e=>{if(e.pointerId!==touch.id)return;touch.id=null;stuck=0;if(performance.now()-touch.t>250)goal=null;else if(game.inner()){const r=stage.getBoundingClientRect();if(game.tap((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2))goal=null}};
 stage.onpointercancel=e=>{if(e.pointerId===touch.id)release()};
@@ -371,8 +380,16 @@ addEventListener('contextmenu',e=>e.preventDefault());
 
 let near=null;
 function act(){if(game.inner())return game.act();if(!near)return;const h=near;if(!h.open)return say(`제${h.n} 게임관은 잠겨 있습니다. 문이 열리면 들어갈 수 있어요.`);
+  if(h.n===1)return enterBig();
   const i=inside(h);goal=null;me.x=h.cx;me.z=h.dz+h.out*(i?1.6:-1.6);me.yaw=h.out*(i?1:-1)>0?0:Math.PI;say(i?'밖으로 나왔습니다.':`제${h.n} 게임관에 들어왔습니다.`)}
 $('act').onclick=act;
+/* 제1 게임관: 문을 지나면 화면이 닫혔다가 큰 실내에서 열린다. 화면이 닫힌 사이에 문이 잠기거나 광장으로 옮겨졌으면 이동하지 않는다 */
+let warping=false;
+function warp(title,ok,move){if(warping)return;warping=true;release();for(const k in keys)keys[k]=0;const w=$('warp');w.lastElementChild.textContent=title;w.classList.add('shut');
+  setTimeout(()=>{if(ok()){move();half=4}w.classList.remove('shut');warping=false},850)}
+const atHall1=()=>{const h=halls[0];return h.open&&!game.inner()&&(inside(h)||Math.hypot(me.x-h.cx,me.z-h.dz)<4.5)};
+function enterBig(){closeAsk();asked=halls[0];$('act').hidden=true;warp('제1 게임관',atHall1,()=>game.enter())}
+function leaveBig(){warp('Virtual Town',()=>game.inner(),()=>{const h=halls[0];me.x=h.cx;me.z=h.dz+1.6;me.yaw=0;snap=true;goal=null;near=asked=h;game.aborted();say('마을로 나왔습니다.')})}
 /* 열린 게임관 앞에 서면 입장할지 묻는다. 거절하거나 방금 나온 곳은 문 앞을 벗어날 때까지 다시 묻지 않는다 */
 let asking=null,asked=null;
 function closeAsk(){asking=null;$('ask').hidden=true}
@@ -399,7 +416,7 @@ let stayed=false;$('stay').onclick=()=>{stayed=true;size()};addEventListener('re
 
 function update(dt,now){
   let x=(keys.r||0)-(keys.l||0),y=(keys.d||0)-(keys.u||0),l=Math.hypot(x,y),go=1;
-  if(game.busy()||asking)x=y=l=0;
+  if(game.busy()||asking||warping)x=y=l=0;
   if(l){x/=l;y/=l;l=1;goal=null}
   else{if(touch.id!==null)aim();
     if(goal){const gx=goal.x-me.x,gz=goal.z-me.z,q=Math.hypot(gx,gz);
@@ -418,22 +435,23 @@ function update(dt,now){
     if(f.roof){f.ro+=(ro-f.ro)*q;f.roof.visible=f.ro>.02;for(const m of f.roofM){m.opacity=f.ro;m.depthWrite=f.ro>.9}}}
   const o=new T.Object3D();for(let i=0;i<24;i++){const t=still?.4:(now*.0008+i/24*3)%1,a=i/24*Math.PI*2;o.position.set(40+Math.cos(a)*(.2+t*1.35),1.85+t*1.5-t*t*2.7,30+Math.sin(a)*(.2+t*1.35));o.updateMatrix();drops.setMatrixAt(i,o.matrix)}drops.instanceMatrix.needsUpdate=true;
   game.frame(dt,now);const inn=game.inner();S.background.set(inn?'#26343b':'#79b263');
-  prompt();ask();$('dot').setAttribute('cx',me.x);$('dot').setAttribute('cy',me.z);
+  if(!warping&&!asking&&halls[0].open&&!inn&&inside(halls[0],-.5))enterBig();
+  prompt();ask();if(warping)$('act').hidden=true;$('dot').setAttribute('cx',me.x);$('dot').setAttribute('cy',me.z);
   const asp=innerWidth/innerHeight,tx=wide?(inn?game.OX+21:40):me.x,tz=wide?(inn?13:30):me.z,sh=wide&&!$('panel').hidden&&innerWidth>700?340/innerWidth:0,th=wide?Math.max(inn?17:33,(inn?26:51)/asp/(1-sh)):Math.max(8.5,8/asp),q=snap?1:Math.min(1,dt*7);snap=false;
   eye.x+=(tx-eye.x)*q;eye.z+=(tz-eye.z)*q;half+=(th-half)*q;sizeTags();
   cam.left=-half*asp*(1+sh);cam.right=half*asp*(1-sh);cam.top=half;cam.bottom=-half;cam.position.set(eye.x+V.x*110,V.y*110+.8,eye.z+V.z*110);cam.lookAt(eye.x,.8,eye.z);cam.updateProjectionMatrix()}
 const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 
 let last=0,frames=0,mark=0,slow=0;
-function loop(now){const real=last?(now-last)/1000:0,dt=Math.min(.05,real);last=now;update(dt,now);online.frame(dt,now);R.render(S,cam);frames++;
+function loop(now){const real=last?(now-last)/1000:0,dt=Math.min(.05,real);last=now;game.tick(real);update(dt,now);online.frame(dt,now);R.render(S,cam);frames++;
   if(now-mark>1000){const f=Math.round(frames*1000/(now-mark));$('fps').textContent=f;frames=0;mark=now;slow=f<28?slow+1:0;if(slow>=3&&ratio>1){ratio=1;slow=0;size()}}}
 game=crime({T,S,mat,box,flat,many,paint,solid,me,people,TEAM,font,say,$,V,cam,faders,setDoor,
   snap:()=>{snap=true;goal=null},stop:()=>{goal=null;for(const k in keys)keys[k]=0},home:goHome,
-  leave:()=>{me.x=halls[0].cx;me.z=halls[0].dz+1.6;me.yaw=0;snap=true;goal=null;game.aborted()},
+  leave:leaveBig,
   closePanel:()=>{$('panel').hidden=true;$('open').setAttribute('aria-expanded',false)},
   botsHome:()=>people.forEach((p,i)=>{if(!i)return;const s=SPAWN[i];p.g.visible=true;p.g.position.set(s.x,0,s.z);p.g.rotation.y=Math.PI/4;[...p.legs,...p.arms].forEach(m=>m.rotation.x=0)})});
 const {net}=await import('./net.js');
-const online=net({S,me,person,LOOK,TEAM,SPAWN,spawnAt,setDoor,say,people,setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
+const online=net({S,me,person,LOOK,TEAM,SPAWN,spawnAt,setDoor,say,people,setTeam:t=>game.setTeam(t),setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
 window.town={online,game,MAP,SPAWN,me,halls,setDoor,update,act,render:()=>R.render(S,cam),start:()=>R.setAnimationLoop(loop),stop:()=>R.setAnimationLoop(null),info:R.info,keys,cam};
 size();R.shadowMap.needsUpdate=true;$('note').classList.remove('on');R.setAnimationLoop(loop);
 </script>

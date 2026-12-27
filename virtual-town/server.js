@@ -17,7 +17,10 @@ const timerMsg=()=>({t:'timer',state:timer.state,left:timer.state==='run'?Math.m
 function setTimer(state,left=0){clearTimeout(timerH);timer.state=state;timer.left=left;if(state==='run'){timer.end=Date.now()+left;timerH=setTimeout(timeUp,left)}}
 function timeUp(){setTimer('end');if(timer.close)closeHalls([0,1,2,3]);sync();console.log('타이머 종료')}
 /* 문을 닫고 안에 있던 사람은 광장으로 보낸다 */
-function closeHalls(l){for(const i of l)doors[i]=false;for(const p of players.values())if(l.some(i=>inside(p,HALLS[i])))home(p)}
+function closeHalls(l){for(const i of l)doors[i]=false;for(const p of players.values())if(l.some(i=>inHall(p,i)))home(p)}
+/* 제1 게임관의 큰 실내: 마을 밖 별도 좌표에 있다 (crime.js의 OX, W, D와 같은 값) */
+const IN1={x0:240,x1:282,z0:0,z1:26},in1=p=>p.x>IN1.x0&&p.x<IN1.x1&&p.z>IN1.z0&&p.z<IN1.z1;
+const inHall=(p,i)=>inside(p,HALLS[i])||(i===0&&in1(p));
 const doors=[false,false,false,false],HALLS=[[10,8,1],[56,8,1],[10,40,-1],[56,40,-1]].map(([x,z,s])=>({x0:x,x1:x+14,z0:z,z1:z+12,cx:x+7,dz:s>0?z+11.8:z+.2}));
 /* 시작 위치: 레드는 짝수, 블루는 홀수 자리 (index.html의 spawnAt과 같은 계산).
    분수 둘레 첫 원은 14자리, 사람이 늘면 바깥 원(최대 5겹)으로 넓히고, 그래도 넘치면 자리를 반 칸씩 엇갈려 다시 채운다 */
@@ -95,8 +98,12 @@ function enter(ws,p,again){if(p.ws&&p.ws!==ws){send(p.ws,{t:'moved'});p.ws.role=
 function play(p,m,ws){if(m.t!=='m'||p.ws!==ws)return;const{x,z,yaw}=m;if(![x,z,yaw].every(Number.isFinite))return;
   const now=Date.now(),dt=Math.min(1,(now-p.at)/1000),d=Math.hypot(x-p.x,z-p.z);p.at=now;
   const viaDoor=HALLS.some((h,i)=>doors[i]&&Math.hypot(p.x-h.cx,p.z-h.dz)<4.6&&Math.hypot(x-h.cx,z-h.dz)<4.6);
-  const to={x,z},locked=HALLS.some((h,i)=>!doors[i]&&inside(to,h));
-  if(x<0||x>80||z<0||z>60||locked||(d>SPEED*dt*1.5+1&&!viaDoor))return send(ws,{t:'tp',x:p.x,z:p.z});
+  const to={x,z},locked=HALLS.some((h,i)=>!doors[i]&&inHall(to,i));
+  /* 큰 실내는 문 앞에서만 들어가고, 나가는 곳에서 문 앞으로만 나온다 */
+  const h1=HALLS[0],atDoor=q=>Math.hypot(q.x-h1.cx,q.z-h1.dz)<4.6,atExit=q=>in1(q)&&Math.abs(q.x-IN1.x0-21)<6&&q.z>17;
+  const was=in1(p),now1=in1(to),warp=was!==now1&&(now1?doors[0]&&(atDoor(p)||inside(p,h1))&&atExit(to):atExit(p)&&atDoor(to));
+  const outside=!now1&&(x<0||x>80||z<0||z>60);
+  if(outside||locked||(was!==now1&&!warp)||(d>SPEED*dt*1.5+1&&!viaDoor&&!warp))return send(ws,{t:'tp',x:p.x,z:p.z});
   p.x=x;p.z=z;p.yaw=yaw}
 function setTeam(p,team){if(!['red','blue'].includes(team)||p.team===team)return true;const s=freeSlot(team);if(s<0)return false;p.team=team;p.slot=s;send(p.ws,{t:'you',token:p.token,me:pub(p)});home(p);return true}
 function gm(ws,m){const p=players.get(m.id);
