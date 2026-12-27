@@ -137,6 +137,17 @@ body.timed #note{top:106px}body.inner #timer{top:134px}
 </style>
 <div id="ask" role="dialog" aria-labelledby="asktext" hidden><p id="asktext"></p><div><button id="askno">아니요</button><button id="askyes">입장하기</button></div></div>
 <style>
+/* 전광판 영상. 작게 숨겨 두고 3D 전광판에 비추며, 크게 보기를 누르면 화면을 채운다 */
+#tv{position:absolute;left:0;bottom:0;width:4px;height:4px;opacity:.01;pointer-events:none;overflow:hidden}
+#tv video{width:100%;height:100%;object-fit:contain;display:block}#tvclose{display:none}
+#tv.big{inset:0;width:auto;height:auto;opacity:1;pointer-events:auto;background:#000;z-index:5}
+#tv.big #tvclose{display:block;position:absolute;right:12px;top:12px;background:var(--card)}
+#tvbar{position:absolute;left:12px;bottom:12px;display:flex;gap:8px;z-index:6}#tvbar button{background:var(--card);font-weight:600}
+#tv.big+#tvbar #tvbig{display:none}
+</style>
+<div id="tv"><video id="tvv" playsinline webkit-playsinline preload="auto" disablepictureinpicture></video><button id="tvclose">닫기</button></div>
+<div id="tvbar" hidden><button id="tvbig">영상 크게 보기</button><button id="tvsound">소리 끄기</button></div>
+<style>
 /* 게임관 전환: 원이 닫혔다가 큰 공간으로 열린다 */
 #warp{position:absolute;inset:0;overflow:hidden;pointer-events:none;display:grid;place-items:center}
 #warp i{position:absolute;left:50%;top:50%;width:250vmax;height:250vmax;margin:-125vmax;border-radius:50%;border:0 solid #1c272d;transition:border-width .4s ease-in}
@@ -445,14 +456,16 @@ const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 let last=0,frames=0,mark=0,slow=0;
 function loop(now){const real=last?(now-last)/1000:0,dt=Math.min(.05,real);last=now;game.tick(real);update(dt,now);online.frame(dt,now);R.render(S,cam);frames++;
   if(now-mark>1000){const f=Math.round(frames*1000/(now-mark));$('fps').textContent=f;frames=0;mark=now;slow=f<28?slow+1:0;if(slow>=3&&ratio>1){ratio=1;slow=0;size()}}}
-game=crime({T,S,mat,box,flat,many,paint,solid,me,people,TEAM,font,say,$,V,cam,faders,setDoor,
+const {tv:makeTv}=await import('./tv.js');const tv=makeTv({T,S,say});
+game=crime({tv,T,S,mat,box,flat,many,paint,solid,me,people,TEAM,font,say,$,V,cam,faders,setDoor,
   snap:()=>{snap=true;goal=null},stop:()=>{goal=null;for(const k in keys)keys[k]=0},home:goHome,
   leave:leaveBig,
   closePanel:()=>{$('panel').hidden=true;$('open').setAttribute('aria-expanded',false)},
   botsHome:()=>people.forEach((p,i)=>{if(!i)return;const s=SPAWN[i];p.g.visible=true;p.g.position.set(s.x,0,s.z);p.g.rotation.y=Math.PI/4;[...p.legs,...p.arms].forEach(m=>m.rotation.x=0)})});
+tv.mount(game);
 const {net}=await import('./net.js');
-const online=net({S,me,person,LOOK,TEAM,SPAWN,spawnAt,setDoor,say,people,setTeam:t=>game.setTeam(t),setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
-window.town={online,game,MAP,SPAWN,me,halls,setDoor,update,act,render:()=>R.render(S,cam),start:()=>R.setAnimationLoop(loop),stop:()=>R.setAnimationLoop(null),info:R.info,keys,cam};
+const online=net({tv,S,me,person,LOOK,TEAM,SPAWN,spawnAt,setDoor,say,people,setTeam:t=>game.setTeam(t),setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
+window.town={online,tv,game,MAP,SPAWN,me,halls,setDoor,update,act,render:()=>R.render(S,cam),start:()=>R.setAnimationLoop(loop),stop:()=>R.setAnimationLoop(null),info:R.info,keys,cam};
 size();R.shadowMap.needsUpdate=true;$('note').classList.remove('on');R.setAnimationLoop(loop);
 </script>
 </body>

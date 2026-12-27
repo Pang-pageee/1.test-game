@@ -38,6 +38,7 @@ function tick(){if(!tm)return;const on=tm.state!=='off',s=Math.ceil(leftMs()/100
 setInterval(tick,200);
 const H={
   timer,
+  video:m=>A.tv?.set(m),
   lobby(m){login=m.login||'';if(!$('join').hidden&&away())return;teams.forEach(t=>{const full=m.max>0&&m[t]>=m.max;tb(t).disabled=full;tb(t).lastElementChild.textContent=full?`${m.max}명 마감`:m.max>0?`${m[t]} / ${m.max}명`:`${m[t]}명`;if(full&&team===t){team=null;tb(t).setAttribute('aria-pressed',false)}})},
   you(m){const first=!id;keep(m.token);mine(m.me);form(false);if(m.again)say(`${m.me.name}님, 쓰던 팀과 캐릭터로 다시 들어왔습니다.`,5000);else if(first)say(`${m.me.name}님, 광장에 도착했습니다. 가고 싶은 쪽을 누르고 있으면 걸어갑니다.`,5000);else if(tries)say('다시 연결되었습니다.')
     tries=0},
@@ -50,7 +51,7 @@ const H={
   roster(m){score(m.scores);const seen=new Set();for(const p of m.players){if(p.id===id||!p.on)continue;seen.add(p.id);let o=others.get(p.id);if(o&&(o.team!==p.team||o.name!==p.name)){drop(o);o=null}
       if(!o){o={...person(p.look,p.team,p.name),team:p.team,name:p.name,x:p.x,z:p.z,tx:p.x,tz:p.z,yaw:p.yaw,ty:p.yaw,step:0};others.set(p.id,o)}}
     for(const[k,o]of others)if(!seen.has(k)){drop(o);others.delete(k)}
-    const opened=m.doors.filter((d,i)=>d&&!known[i]).length;m.doors.forEach((d,i)=>{if(known[i]!==d){setDoor(i+1,d,!d||opened>1);known[i]=d}});if(opened>1)say(`게임관 ${opened}곳이 개방되었습니다. 이동해 주세요!`);timer(m.timer);$('who').textContent=`접속 ${m.players.filter(p=>p.on).length}명`},
+    const opened=m.doors.filter((d,i)=>d&&!known[i]).length;m.doors.forEach((d,i)=>{if(known[i]!==d){setDoor(i+1,d,!d||opened>1);known[i]=d}});if(opened>1)say(`게임관 ${opened}곳이 개방되었습니다. 이동해 주세요!`);timer(m.timer);A.tv?.set(m.video);$('who').textContent=`접속 ${m.players.filter(p=>p.on).length}명`},
   p(m){for(const[k,x,z,y]of m.p){const o=others.get(k);if(o){o.tx=x;o.tz=z;o.ty=y}}}};
 let stop=false;
 function connect(){ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');

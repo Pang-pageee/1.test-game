@@ -1,7 +1,7 @@
 /* Virtual Town 서버: 입장, 팀 정원, 위치 동기화, 게임관 문, GM 권한 */
 import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';import {spawn} from 'node:child_process';
-import {WebSocketServer} from 'ws';import QR from 'qrcode';
+import {pipeline} from 'node:stream';import {WebSocketServer} from 'ws';import QR from 'qrcode';
 const ROOT=path.join(path.dirname(fileURLToPath(import.meta.url)),'public'),PORT=+process.env.PORT||3000;
 const GM_KEY=process.env.GM_KEY||crypto.randomBytes(9).toString('base64url');
 const newToken=()=>crypto.randomBytes(18).toString('base64url');
@@ -21,6 +21,30 @@ function closeHalls(l){for(const i of l)doors[i]=false;for(const p of players.va
 /* 제1 게임관의 큰 실내: 마을 밖 별도 좌표에 있다 (crime.js의 OX, W, D와 같은 값) */
 const IN1={x0:240,x1:282,z0:0,z1:26},in1=p=>p.x>IN1.x0&&p.x<IN1.x1&&p.z>IN1.z0&&p.z<IN1.z1;
 const inHall=(p,i)=>inside(p,HALLS[i])||(i===0&&in1(p));
+/* 전광판 영상: videos 폴더의 파일만 튼다. 참가자는 지금 틀어 둔 영상의 임시 주소만 받는다 */
+const VDIR=path.join(path.dirname(ROOT),'videos'),VTYPE={'.mp4':'video/mp4','.m4v':'video/mp4','.mov':'video/mp4','.webm':'video/webm'},VMAX=1024**3;
+const videoFiles=()=>{try{return fs.readdirSync(VDIR,{withFileTypes:true}).filter(e=>e.isFile()&&VTYPE[path.extname(e.name).toLowerCase()]).map(e=>e.name).sort((a,b)=>a.localeCompare(b,'ko'))}catch{return[]}};
+const video={state:'off',id:'',name:'',pos:0,at:0};
+const videoPos=()=>video.state==='play'?video.pos+Date.now()-video.at:video.pos;
+const videoMsg=()=>({t:'video',state:video.state,id:video.id,pos:videoPos()});
+const tellVideos=ws=>{const m={t:'videos',list:videoFiles(),now:video.name};if(ws)return send(ws,m);for(const w of wss.clients)if(w.role==='gm')send(w,m)};
+function setVideo(state,pos=0){Object.assign(video,{state,pos,at:Date.now()});if(state==='off')video.id=video.name=''}
+function sendVideo(q,r,id){if(!video.id||id!==video.id){r.writeHead(404);return r.end()}
+  const f=path.join(VDIR,video.name),size=fs.statSync(f).size,h={'Content-Type':VTYPE[path.extname(f).toLowerCase()],'Accept-Ranges':'bytes','Cache-Control':'private, max-age=3600'};
+  /* 아이폰은 나눠 받기(Range)가 있어야 재생된다 */
+  let a=0,b=size-1,part=false;const g=/^bytes=(\d*)-(\d*)$/.exec(q.headers.range||'');
+  if(g&&(g[1]||g[2])){part=true;if(g[1]){a=+g[1];if(g[2])b=Math.min(b,+g[2])}else a=Math.max(0,size-+g[2]);if(a>b){r.writeHead(416,{'Content-Range':`bytes */${size}`});return r.end()}h['Content-Range']=`bytes ${a}-${b}/${size}`}
+  h['Content-Length']=Math.max(0,b-a+1);r.writeHead(part?206:200,h);if(q.method==='HEAD'||!size)return r.end();pipeline(fs.createReadStream(f,{start:a,end:b}),r,()=>{})}
+/* 운영자 화면에서 올린 영상을 videos 폴더에 저장한다 */
+function saveVideo(q,r,u){const end=(c,t)=>{if(!r.headersSent)r.writeHead(c,{'Content-Type':'text/plain; charset=utf-8',Connection:'close'});r.end(t)};
+  if(q.method!=='POST'||u.searchParams.get('key')!==GM_KEY)return end(403,'운영자만 올릴 수 있습니다.');
+  const raw=(u.searchParams.get('name')||'').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/^\.+/,''),ext=path.extname(raw).toLowerCase(),name=[...path.basename(raw,path.extname(raw))].slice(0,60).join('')+ext;
+  if(!VTYPE[ext]||name===ext)return end(400,'MP4, MOV, WEBM 영상만 올릴 수 있습니다.');
+  if(+q.headers['content-length']>VMAX)return end(413,'영상은 1GB까지 올릴 수 있습니다.');
+  if(name===video.name)return end(409,'지금 틀어 둔 영상입니다. 먼저 끄고 올려 주세요.');
+  fs.mkdirSync(VDIR,{recursive:true});const tmp=path.join(VDIR,crypto.randomBytes(6).toString('hex')+'.part');let n=0;
+  pipeline(q,async function*(s){for await(const c of s){if((n+=c.length)>VMAX)throw new Error('big');yield c}},fs.createWriteStream(tmp),e=>{
+    try{if(e)throw e;fs.renameSync(tmp,path.join(VDIR,name));end(200,name);tellVideos()}catch{fs.rmSync(tmp,{force:true});if(!r.destroyed)end(500,'영상을 저장하지 못했습니다. 다시 올려 주세요.')}})}
 const doors=[false,false,false,false],HALLS=[[10,8,1],[56,8,1],[10,40,-1],[56,40,-1]].map(([x,z,s])=>({x0:x,x1:x+14,z0:z,z1:z+12,cx:x+7,dz:s>0?z+11.8:z+.2}));
 /* 시작 위치: 레드는 짝수, 블루는 홀수 자리 (index.html의 spawnAt과 같은 계산).
    분수 둘레 첫 원은 14자리, 사람이 늘면 바깥 원(최대 5겹)으로 넓히고, 그래도 넘치면 자리를 반 칸씩 엇갈려 다시 채운다 */
@@ -33,7 +57,7 @@ const pub=p=>({id:p.id,name:p.name,look:p.look,team:p.team,slot:p.slot,on:!!p.ws
 /* 끊긴 지 오래된 자리(기본 3분)는 팀이 꽉 찼을 때 새 참가자에게 내준다 */
 const away=p=>!p.ws&&Date.now()-p.off>AWAY,busy=t=>[...players.values()].filter(p=>p.team===t&&!away(p)).length;
 const lobby=()=>({t:'lobby',red:busy('red'),blue:busy('blue'),max:MAX,login});
-const roster=()=>({t:'roster',players:[...players.values()].map(pub),doors,scores,timer:timerMsg()});
+const roster=()=>({t:'roster',players:[...players.values()].map(pub),doors,scores,timer:timerMsg(),video:videoMsg()});
 const all=m=>{for(const w of wss.clients)if(w.role)send(w,m)};
 const sync=()=>{all(roster());for(const w of wss.clients)if(!w.role)send(w,lobby())};
 const home=p=>{Object.assign(p,spawnAt(p.slot));send(p.ws,{t:'tp',x:p.x,z:p.z,home:true})};
@@ -62,6 +86,8 @@ const server=http.createServer(async(q,r)=>{try{
   if(u.pathname==='/qr'){if(u.searchParams.get('key')!==GM_KEY){r.writeHead(403);return r.end()}
     const b=u.searchParams.get('base')||'';if(!/^https?:\/\/[^\s/]+$/.test(b)){r.writeHead(400);return r.end()}
     r.writeHead(200,{'Content-Type':'image/svg+xml','Cache-Control':'no-store'});return r.end(await QR.toString(entry(b),{type:'svg',margin:2,errorCorrectionLevel:'M'}))}
+  if(u.pathname.startsWith('/video/'))return sendVideo(q,r,u.pathname.slice(7));
+  if(u.pathname==='/upload')return saveVideo(q,r,u);
   let f=decodeURIComponent(u.pathname);f=f==='/'?'/index.html':f==='/gm'?'/gm.html':f;
   if(f==='/solo'){r.writeHead(302,{Location:'/solo/'});return r.end()}
   /* 혼자 하는 추리 게임에는 사건 정답이 있다. 공개 폴더 밖에 두고 서버 컴퓨터에서만 연다 */
@@ -76,7 +102,7 @@ const wss=new WebSocketServer({server,path:'/ws',maxPayload:2048});
 wss.on('connection',ws=>{ws.alive=true;ws.n=0;ws.on('pong',()=>ws.alive=true);ws.on('error',()=>{});send(ws,lobby());
   ws.on('message',raw=>{if(++ws.n>60)return;let m;try{m=JSON.parse(raw)}catch{return}if(!m||typeof m!=='object')return;
     if(ws.role==='player')return play(ws.p,m,ws);if(ws.role==='gm')return gm(ws,m);
-    if(m.t==='gm'){if(m.key!==GM_KEY)return send(ws,{t:'no',why:'운영자 주소가 올바르지 않습니다.'});ws.role='gm';send(ws,gmInfo());return send(ws,roster())}
+    if(m.t==='gm'){if(m.key!==GM_KEY)return send(ws,{t:'no',why:'운영자 주소가 올바르지 않습니다.'});ws.role='gm';send(ws,gmInfo());tellVideos(ws);return send(ws,roster())}
     if(m.t==='back'){const p=[...players.values()].find(p=>p.token===m.token);if(!p)return send(ws,{t:'gone'});return enter(ws,p)}
     if(m.t==='join'){const no=(why,field)=>send(ws,{t:'no',why,field});
       if(m.code!==code)return no('만료된 입장 주소입니다. 화면의 QR 코드를 다시 스캔해 주세요.');
@@ -116,12 +142,20 @@ function gm(ws,m){const p=players.get(m.id);
     if(m.do==='add'&&on&&Number.isInteger(m.sec)&&Math.abs(m.sec)<=3600&&now+m.sec*1000>0&&now+m.sec*1000<=36e6)setTimer(s,now+m.sec*1000);
     if(m.do==='stop')setTimer('off');
     all(timerMsg())}
+  if(m.t==='videos')return tellVideos(ws);
+  if(m.t==='video'){const s=video.state;
+    if(m.do==='play'){if(!videoFiles().includes(m.name))return send(ws,{t:'no',why:'videos 폴더에서 그 영상을 찾지 못했습니다.'});
+      video.name=m.name;video.id=crypto.randomBytes(9).toString('base64url');setVideo('play',-2500)} /* 2.5초 뒤 시작: 그동안 모두 미리 받는다 */
+    if(m.do==='pause'&&s==='play')setVideo('pause',Math.max(0,videoPos()));
+    if(m.do==='resume'&&s==='pause')setVideo('play',video.pos);
+    if(m.do==='stop'&&(!m.id||m.id===video.id))setVideo('off');
+    all(videoMsg());tellVideos()}
   if(m.t==='team'&&p){if(!setTeam(p,m.team))send(ws,{t:'no',why:`그 팀은 ${MAX}명이 모두 찼습니다.`});sync()}
   if(m.t==='kick'&&p){send(p.ws,{t:'gone',kicked:true});if(p.ws){p.ws.role=null;p.ws.p=null}p.ws=null;players.delete(p.id);sync()}
   if(m.t==='home'){for(const q of players.values())home(q);sync()}
   if(m.t==='score'&&['red','blue'].includes(m.team)&&Number.isInteger(m.add)&&Math.abs(m.add)<=1000){scores[m.team]=Math.min(9999,Math.max(0,scores[m.team]+m.add));all(scoreMsg());console.log(`점수 레드 ${scores.red} : ${scores.blue} 블루`)}
   if(m.t==='score0'){scores.red=scores.blue=0;all(scoreMsg())}
-  if(m.t==='reset'){setTimer('off');scores.red=scores.blue=0;for(const q of players.values()){send(q.ws,{t:'gone',kicked:true});if(q.ws){q.ws.role=null;q.ws.p=null}}players.clear();doors.fill(false);code=newCode();tellGm();sync()}
+  if(m.t==='reset'){setTimer('off');setVideo('off');tellVideos();scores.red=scores.blue=0;for(const q of players.values()){send(q.ws,{t:'gone',kicked:true});if(q.ws){q.ws.role=null;q.ws.p=null}}players.clear();doors.fill(false);code=newCode();tellGm();sync()}
   console.log(new Date().toLocaleTimeString('ko-KR'),'GM',m.t,m.n??p?.name??'')}
 setInterval(()=>{all({t:'p',p:[...players.values()].filter(p=>p.ws).map(p=>[p.id,+p.x.toFixed(2),+p.z.toFixed(2),+p.yaw.toFixed(2)])})},80);
 setInterval(()=>{for(const w of wss.clients)w.n=0},1000);

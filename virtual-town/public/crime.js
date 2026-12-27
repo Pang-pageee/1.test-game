@@ -44,7 +44,7 @@ const cv=document.createElement('canvas');cv.width=1024;cv.height=440;const q=cv
 const faceM=new T.MeshBasicMaterial({map:tex,transparent:true}),frameM=mat('#1c272d',{transparent:true});
 box(G,frameM,X(21),4.35,6.02,11.6,5.2,.3);for(const x of[15.6,26.4])box(G,frameM,X(x),1,6.02,.3,2,.3);
 const board=new T.Mesh(new T.PlaneGeometry(11.1,4.77),faceM);board.position.set(X(21),4.35,6.19);S.add(board);
-A.faders.push({mats:[faceM,frameM],o:1,box:{x0:X(15.2),x1:X(26.8),z0:5.8,z1:6.3,h:7}});
+const boardMats=[faceM,frameM];A.faders.push({mats:boardMats,o:1,box:{x0:X(15.2),x1:X(26.8),z0:5.8,z1:6.3,h:7}});
 const pin=new T.Mesh(new T.ConeGeometry(.42,.9,4).rotateX(Math.PI),new T.MeshBasicMaterial({color:'#ffcf4a',depthTest:false,transparent:true}));pin.renderOrder=10;pin.visible=false;S.add(pin);
 
 /* ── 진행 규칙 ── */
@@ -69,7 +69,7 @@ const score=()=>st.ans?CASE.questions.reduce((s,k,i)=>s+(st.ans[i]===k.answer?CA
 
 /* 화면 시트: 카드, 전광판, 답안 */
 let sheet=null;
-function close(){sheet=null;$('sheet').hidden=true}
+function close(){A.tv?.setBig(false);sheet=null;$('sheet').hidden=true}
 function show(kind,html){sheet=kind;$('sbody').innerHTML=html;$('sheet').hidden=false;$('sheet').className=kind;$('note').classList.remove('on');A.stop()}
 function openCard(){const r=roomAt();if(r===null||!mayEnter(r))return;if(st.paused)return say('일시정지 중에는 카드를 볼 수 없습니다.');
   const c=CASE.cards[ph()==='scout1'?0:1][r];
@@ -80,14 +80,14 @@ function boardData(){const p=ph();
   if(p==='reveal'){const s=CASE.reveal[st.scene];return{h:s.title,l:[s.text],n:`${st.scene+1} / ${CASE.reveal.length}`}}
   if(p==='result')return{h:`레드팀 ${score()}점`,l:CASE.questions.map((k,i)=>`${k.q}: ${k.options[k.answer]} ${st.ans&&st.ans[i]===k.answer?'○':'×'}`)};
   return{h:PH[st.i].name,l:[PH[st.i].tip]}}
-function openBoard(){const b=boardData();show('board',`<h2>${esc(b.h)}</h2>${b.l.map(t=>`<p>${esc(t)}</p>`).join('')}${b.n?`<small>${b.n}</small>`:''}`)}
+function openBoard(){if(A.tv?.on()){A.stop();return A.tv.setBig(true)}const b=boardData();show('board',`<h2>${esc(b.h)}</h2>${b.l.map(t=>`<p>${esc(t)}</p>`).join('')}${b.n?`<small>${b.n}</small>`:''}`)}
 function openForm(){show('form',`<h2>최종 답안</h2><div class="qs">${CASE.questions.map((k,i)=>`<label for="q${i}">${esc(k.q)}<select id="q${i}"><option value="">고르세요</option>${k.options.map((o,j)=>`<option value="${j}"${st.ans&&st.ans[i]===j?' selected':''}>${esc(o)}</option>`).join('')}</select></label>`).join('')}</div><div class="row"><button id="send">${st.ans?'답안 고치기':'답안 제출'}</button><span id="err" role="alert"></span></div>`);
   $('send').onclick=()=>{const v=CASE.questions.map((_,i)=>$('q'+i).value);const n=v.findIndex(x=>x==='');if(n>=0){$('err').textContent=`${CASE.questions[n].q} 항목을 골라 주세요.`;$('q'+n).focus();return}
     st.ans=v.map(Number);close();say('답안을 제출했습니다. 시간이 끝나기 전까지 고칠 수 있어요.');paintBoard()};
   $('sbody').oninput=()=>{if($('err'))$('err').textContent=''}}
 $('sclose').onclick=close;
 
-function paintBoard(){const b=boardData(),timed=running();q.fillStyle='#0d1b22';q.fillRect(0,0,1024,440);q.fillStyle='#ffcf4a';q.fillRect(0,0,1024,12);
+function paintBoard(){if(A.tv?.on()){q.fillStyle='#000';q.fillRect(0,0,1024,440);q.textAlign='center';q.textBaseline='middle';q.font=`44px ${font}`;q.fillStyle='#9fc3cc';q.fillText('영상을 불러오는 중',512,220);tex.needsUpdate=true;return}const b=boardData(),timed=running();q.fillStyle='#0d1b22';q.fillRect(0,0,1024,440);q.fillStyle='#ffcf4a';q.fillRect(0,0,1024,12);
   q.textBaseline='middle';q.textAlign='left';q.font=`40px ${font}`;q.fillStyle='#9fc3cc';q.fillText(st.paused?'일시정지':PH[st.i].name,44,58);
   if(timed){q.textAlign='right';q.fillStyle='#ffcf4a';q.font=`56px ${font}`;q.fillText(clock(),980,60)}
   q.textAlign='center';q.fillStyle='#fffdf6';const big=['scout1','scout2','meet1','meet2'].includes(ph());
@@ -119,7 +119,7 @@ function setPhase(i,quiet){st.i=i;const p=ph();if(p==='reveal')st.scene=0;st.lef
   ui()}
 let shown='';
 function ui(){document.body.classList.toggle('inner',inner());$('hud').hidden=!inner();$('map').toggleAttribute('hidden',inner());$('map2').toggleAttribute('hidden',!inner());
-  const key=[st.i,Math.ceil(st.left),st.paused,st.scene,st.ans,st.pick,inner()].join();if(key===shown)return;shown=key;
+  const key=[st.i,Math.ceil(st.left),st.paused,st.scene,st.ans,st.pick,inner(),!!A.tv?.on()].join();if(key===shown)return;shown=key;
   let tip=PH[st.i].tip;if(ph()==='scout2'&&st.pick!==null)tip=`조사방 ${st.pick+1}의 카드를 외우세요`;if(ph()==='meet2'&&st.ans)tip='답안 제출 완료, 시간 안에 고칠 수 있어요';
   $('hname').textContent=st.paused?'일시정지':PH[st.i].name;$('htime').textContent=running()?clock():'';$('htip').textContent=tip;$('hud').classList.toggle('hurry',running()&&st.left<=10&&!st.paused);
   $('gstart').textContent=running()?'게임 종료':'게임 시작';$('gpause').disabled=$('gnext').disabled=!running();$('gpause').textContent=st.paused?'계속하기':'일시정지';paintBoard()}
@@ -139,8 +139,8 @@ $('map2').innerHTML=`<rect width="42" height="26" fill="#5d7078"/>`+rooms.map((r
 
 const ray=new T.Raycaster();let last='';
 gates();paintBoard();
-return{OX,W,D,st,inner,setTeam,start,next,reset,setPhase,running,
-  busy:()=>sheet!==null,close,
+return{OX,W,D,st,inner,setTeam,board,boardMats,start,next,reset,setPhase,running,
+  busy:()=>sheet!==null||!!A.tv?.big(),close,
   enter(){put(18+Math.random()*6,19.5+Math.random()*3);if(!running())say('제1 게임관에 들어왔습니다.');ui()},
   aborted(){if(running())reset();else close();ui()},
   bounds(){me.x=Math.min(X(W-.6),Math.max(X(.6),me.x));me.z=Math.min(D-.6,Math.max(.6,me.z))},
