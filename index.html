@@ -87,7 +87,7 @@ $('nick').oninput=()=>err('');
 /* 서버가 보내는 메시지 */
 const H={
   lobby(m){
-    teams.forEach(t=>{const full=m[t]>=m.max;tb(t).disabled=full;tb(t).lastElementChild.textContent=full?`${m.max}명 마감`:`${m[t]} / ${m.max}명`;if(full&&team===t)pickTeam(null)});
+    teams.forEach(t=>{const full=m.max>0&&m[t]>=m.max;tb(t).disabled=full;tb(t).lastElementChild.textContent=full?`${m.max}명 마감`:m.max>0?`${m[t]} / ${m.max}명`:`${m[t]}명`;if(full&&team===t)pickTeam(null)});
   },
   /* 입장 허락: 게임 화면으로 이동 */
   you(m){done=true;save(m.token);$('go').disabled=true;err('');$('hint').textContent='입장했습니다. 게임 화면으로 이동합니다.';location.replace(`https://${host}/?s=${encodeURIComponent(code)}#t=${encodeURIComponent(m.token)}`)},

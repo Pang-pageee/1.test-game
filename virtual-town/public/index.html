@@ -171,6 +171,9 @@ const MAP={
 };
 /* 시작 위치 14곳: 분수 둘레에 두 팀을 번갈아 배치해 어느 게임관이든 거리가 비슷하다 */
 const SPAWN=Array.from({length:14},(_,i)=>{const a=(i+.5)/14*Math.PI*2;return{x:40+Math.cos(a)*MAP.spawnRadius,z:30+Math.sin(a)*MAP.spawnRadius,team:i%2?'blue':'red',a}});
+/* 15번째 이후 자리: server.js의 spawnAt과 같은 계산. 첫 14자리는 위 SPAWN과 같다 */
+const spawnAt=i=>{let k=i,ring=0,r=MAP.spawnRadius,n=14;while(k>=n&&ring<4){k-=n;ring++;r=MAP.spawnRadius+1.6*ring;n=2*Math.round(7*r/MAP.spawnRadius)}
+  const lap=Math.floor(k/n);k%=n;r+=(lap%3)*.5;const a=(k+.5+(lap%2)*.5)/n*Math.PI*2;return{x:40+Math.cos(a)*r,z:30+Math.sin(a)*r,team:i%2?'blue':'red',a}};
 /* 캐릭터 프리셋 8종: 능력치 차이 없음 */
 const LOOK=[
   {skin:'#f7d9bd',hair:'#3a2a22',top:'#f0b429',leg:'#3e4a5a',hat:0},{skin:'#fbe3cf',hair:'#1f1b1b',top:'#2f9e78',leg:'#e8e0cc',hat:1},
@@ -430,7 +433,7 @@ game=crime({T,S,mat,box,flat,many,paint,solid,me,people,TEAM,font,say,$,V,cam,fa
   closePanel:()=>{$('panel').hidden=true;$('open').setAttribute('aria-expanded',false)},
   botsHome:()=>people.forEach((p,i)=>{if(!i)return;const s=SPAWN[i];p.g.visible=true;p.g.position.set(s.x,0,s.z);p.g.rotation.y=Math.PI/4;[...p.legs,...p.arms].forEach(m=>m.rotation.x=0)})});
 const {net}=await import('./net.js');
-const online=net({S,me,person,LOOK,TEAM,SPAWN,setDoor,say,people,setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
+const online=net({S,me,person,LOOK,TEAM,SPAWN,spawnAt,setDoor,say,people,setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
 window.town={online,game,MAP,SPAWN,me,halls,setDoor,update,act,render:()=>R.render(S,cam),start:()=>R.setAnimationLoop(loop),stop:()=>R.setAnimationLoop(null),info:R.info,keys,cam};
 size();R.shadowMap.needsUpdate=true;$('note').classList.remove('on');R.setAnimationLoop(loop);
 </script>
