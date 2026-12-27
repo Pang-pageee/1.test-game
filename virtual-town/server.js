@@ -7,7 +7,8 @@ const GM_KEY=process.env.GM_KEY||crypto.randomBytes(9).toString('base64url');
 const newToken=()=>crypto.randomBytes(18).toString('base64url');
 const newCode=()=>crypto.randomBytes(4).toString('hex');
 let code=process.env.SESSION_CODE||newCode();
-const MAX=7,LOOKS=16,AWAY=(+process.env.AWAY_SECONDS||180)*1000,SPEED=4.5,players=new Map(),gms=new Set();
+/* 팀 정원: MAX_PER_TEAM을 주면 그 인원까지만, 없거나 0이면 제한 없음 */
+const MAX=Math.max(0,Math.floor(+process.env.MAX_PER_TEAM||0)),LOOKS=16,AWAY=(+process.env.AWAY_SECONDS||180)*1000,SPEED=4.5,players=new Map(),gms=new Set();
 /* 팀 점수: 운영자만 바꾼다. 0~9999 */
 const scores={red:0,blue:0},scoreMsg=()=>({t:'score',...scores});
 /* 타이머: 남은 시간의 기준은 서버. state는 off, run, pause, end */
@@ -18,10 +19,12 @@ function timeUp(){setTimer('end');if(timer.close)closeHalls([0,1,2,3]);sync();co
 /* 문을 닫고 안에 있던 사람은 광장으로 보낸다 */
 function closeHalls(l){for(const i of l)doors[i]=false;for(const p of players.values())if(l.some(i=>inside(p,HALLS[i])))home(p)}
 const doors=[false,false,false,false],HALLS=[[10,8,1],[56,8,1],[10,40,-1],[56,40,-1]].map(([x,z,s])=>({x0:x,x1:x+14,z0:z,z1:z+12,cx:x+7,dz:s>0?z+11.8:z+.2}));
-/* 시작 위치: 레드는 짝수, 블루는 홀수 자리 (index.html의 SPAWN과 같은 계산) */
-const spawnAt=i=>{const a=(i+.5)/14*Math.PI*2;return{x:40+Math.cos(a)*5.4,z:30+Math.sin(a)*5.4}};
+/* 시작 위치: 레드는 짝수, 블루는 홀수 자리 (index.html의 spawnAt과 같은 계산).
+   분수 둘레 첫 원은 14자리, 사람이 늘면 바깥 원(최대 5겹)으로 넓히고, 그래도 넘치면 자리를 반 칸씩 엇갈려 다시 채운다 */
+const spawnAt=i=>{let k=i,ring=0,r=5.4,n=14;while(k>=n&&ring<4){k-=n;ring++;r=5.4+1.6*ring;n=2*Math.round(7*r/5.4)}
+  const lap=Math.floor(k/n);k%=n;r+=(lap%3)*.5;const a=(k+.5+(lap%2)*.5)/n*Math.PI*2;return{x:40+Math.cos(a)*r,z:30+Math.sin(a)*r}};
 const count=t=>[...players.values()].filter(p=>p.team===t).length;
-const freeSlot=t=>{for(let i=t==='red'?0:1;i<14;i+=2)if(![...players.values()].some(p=>p.slot===i))return i;return -1};
+const freeSlot=t=>{if(MAX&&count(t)>=MAX)return -1;const used=new Set([...players.values()].map(p=>p.slot));for(let i=t==='red'?0:1;;i+=2)if(!used.has(i))return i};
 const send=(ws,m)=>ws&&ws.readyState===1&&ws.send(JSON.stringify(m));
 const pub=p=>({id:p.id,name:p.name,look:p.look,team:p.team,slot:p.slot,on:!!p.ws,x:p.x,z:p.z,yaw:p.yaw});
 /* 끊긴 지 오래된 자리(기본 3분)는 팀이 꽉 찼을 때 새 참가자에게 내준다 */
@@ -83,7 +86,7 @@ wss.on('connection',ws=>{ws.alive=true;ws.n=0;ws.on('pong',()=>ws.alive=true);ws
       if(!['red','blue'].includes(m.team))return no('팀을 골라 주세요.','team');
       const look=m.look;if(!Number.isInteger(look)||look<0||look>=LOOKS)return no('캐릭터를 골라 주세요.','look');
       let slot=freeSlot(m.team);if(slot<0){const g=[...players.values()].filter(p=>p.team===m.team&&away(p)).sort((a,b)=>a.off-b.off)[0];if(g){players.delete(g.id);slot=freeSlot(m.team)}}
-      if(slot<0)return no('이 팀은 7명이 모두 찼습니다. 다른 팀을 골라 주세요.','team');
+      if(slot<0)return no(`이 팀은 ${MAX}명이 모두 찼습니다. 다른 팀을 골라 주세요.`,'team');
       const p={id:crypto.randomBytes(4).toString('hex'),token:newToken(),name,look,team:m.team,slot,yaw:.785,at:Date.now(),...spawnAt(slot)};
       players.set(p.id,p);enter(ws,p)}});
   ws.on('close',()=>{if(ws.p&&ws.p.ws===ws){ws.p.ws=null;ws.p.off=Date.now();sync()}})});
@@ -106,7 +109,7 @@ function gm(ws,m){const p=players.get(m.id);
     if(m.do==='add'&&on&&Number.isInteger(m.sec)&&Math.abs(m.sec)<=3600&&now+m.sec*1000>0&&now+m.sec*1000<=36e6)setTimer(s,now+m.sec*1000);
     if(m.do==='stop')setTimer('off');
     all(timerMsg())}
-  if(m.t==='team'&&p){if(!setTeam(p,m.team))send(ws,{t:'no',why:'그 팀은 7명이 모두 찼습니다.'});sync()}
+  if(m.t==='team'&&p){if(!setTeam(p,m.team))send(ws,{t:'no',why:`그 팀은 ${MAX}명이 모두 찼습니다.`});sync()}
   if(m.t==='kick'&&p){send(p.ws,{t:'gone',kicked:true});if(p.ws){p.ws.role=null;p.ws.p=null}p.ws=null;players.delete(p.id);sync()}
   if(m.t==='home'){for(const q of players.values())home(q);sync()}
   if(m.t==='score'&&['red','blue'].includes(m.team)&&Number.isInteger(m.add)&&Math.abs(m.add)<=1000){scores[m.team]=Math.min(9999,Math.max(0,scores[m.team]+m.add));all(scoreMsg());console.log(`점수 레드 ${scores.red} : ${scores.blue} 블루`)}
