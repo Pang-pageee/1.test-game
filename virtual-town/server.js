@@ -30,7 +30,7 @@ const videoMsg=()=>({t:'video',state:video.state,id:video.id,pos:videoPos()});
 const tellVideos=ws=>{const m={t:'videos',list:videoFiles(),now:video.name};if(ws)return send(ws,m);for(const w of wss.clients)if(w.role==='gm')send(w,m)};
 function setVideo(state,pos=0){Object.assign(video,{state,pos,at:Date.now()});if(state==='off')video.id=video.name=''}
 function sendVideo(q,r,id){if(!video.id||id!==video.id){r.writeHead(404);return r.end()}
-  const f=path.join(VDIR,video.name),size=fs.statSync(f).size,h={'Content-Type':VTYPE[path.extname(f).toLowerCase()],'Accept-Ranges':'bytes','Cache-Control':'private, max-age=3600'};
+  const f=path.join(VDIR,video.name),size=fs.statSync(f).size,h={'X-Video-Size':size,'Content-Type':VTYPE[path.extname(f).toLowerCase()],'Accept-Ranges':'bytes','Cache-Control':'private, max-age=3600'};
   /* 아이폰은 나눠 받기(Range)가 있어야 재생된다 */
   let a=0,b=size-1,part=false;const g=/^bytes=(\d*)-(\d*)$/.exec(q.headers.range||'');
   if(g&&(g[1]||g[2])){part=true;if(g[1]){a=+g[1];if(g[2])b=Math.min(b,+g[2])}else a=Math.max(0,size-+g[2]);if(a>b){r.writeHead(416,{'Content-Range':`bytes */${size}`});return r.end()}h['Content-Range']=`bytes ${a}-${b}/${size}`}

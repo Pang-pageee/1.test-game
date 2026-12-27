@@ -1,7 +1,7 @@
 /* 전광판 영상: 운영자가 튼 영상을 큰 실내에 있는 사람 모두가 같은 장면으로 본다.
    기준 시각은 서버가 정한다. 실내에 있을 때만 영상을 받아 통신량을 아낀다 */
 export function tv({T,S,say}){const $=i=>document.getElementById(i),v=$('tvv');
-let m=null,rx=0,cur=null,done=false,fails=0,retry=0,seekAt=0,trying=false,big=false,quiet=false,game=null,mesh=null;
+let m=null,rx=0,cur=null,done=false,fails=0,retry=0,seekAt=0,seekGap=4000,trying=false,big=false,quiet=false,game=null,mesh=null;
 /* 지금 나와야 할 장면(초). 시작 직후에는 모두가 준비할 시간을 주려고 음수일 수 있다 */
 const target=()=>(m.pos+(m.state==='play'?performance.now()-rx:0))/1000;
 const on=()=>!!cur&&!done;
@@ -22,16 +22,19 @@ function tick(){if(!game)return;const now=performance.now();
       done=v.duration>0&&t>=v.duration;
       if(done){if(!v.paused)v.pause()}
       else{const want=Math.max(0,t),gap=Math.abs(v.currentTime-want);
-        /* 버퍼링 중에 자꾸 건너뛰지 않도록 4초에 한 번만 맞춘다 */
-        if(v.readyState>=1&&!v.seeking&&gap>(m.state==='play'?1.5:.2)&&now-seekAt>4000){seekAt=now;v.currentTime=want}
+        /* 처음 한 번은 바로 맞춘다. 그 뒤에는 화면이 나오고 있을 때만 건너뛰고, 못 따라잡으면 간격을 늘린다.
+           받는 중에 계속 건너뛰면 느린 연결에서 화면이 영영 나오지 않는다 */
+        const off=gap>(m.state==='play'?1.5:.2),ready=!seekAt?v.readyState>=1:v.readyState>=3&&now-seekAt>seekGap;
+        if(!off&&seekAt&&now-seekAt>2000)seekGap=4000;
+        if(off&&ready&&!v.seeking){if(seekAt)seekGap=Math.min(30000,seekGap*2);seekAt=now;v.currentTime=want}
         if(m.state==='play'&&t>=0){if(v.paused)play()}else if(!v.paused)v.pause()}}}
   if(big&&!on())setBig(false);
   const see=on()&&v.readyState>=2&&v.videoWidth>0;
   if(see){const W=10.7,H=4.5,a=v.videoWidth/v.videoHeight,w=Math.min(W,H*a);mesh.scale.set(w,w/a,1)}
-  mesh.visible=see;$('tvbar').hidden=!on();$('tvsound').textContent=v.muted?'소리 켜기':'소리 끄기'}
+  $('tvload').hidden=!on()||v.readyState>=3;mesh.visible=see;$('tvbar').hidden=!on();$('tvsound').textContent=v.muted?'소리 켜기':'소리 끄기'}
 setInterval(tick,250);
 return{
   mount(g){game=g;const tex=new T.VideoTexture(v);tex.colorSpace=T.SRGBColorSpace;const mt=new T.MeshBasicMaterial({map:tex,transparent:true});
     mesh=new T.Mesh(new T.PlaneGeometry(1,1),mt);mesh.position.copy(g.board.position);mesh.position.z+=.03;mesh.renderOrder=1;mesh.visible=false;S.add(mesh);g.boardMats.push(mt)},
-  set(x){if(!x)return;if(m?.id!==x.id){unload();fails=0;retry=0;seekAt=0}else if(m.state!==x.state)seekAt=0;m=x;rx=performance.now();tick()},
+  set(x){if(!x)return;if(m?.id!==x.id){unload();fails=0;retry=0;seekAt=0;seekGap=4000}else if(m.state!==x.state&&x.state==='pause')seekAt=0;m=x;rx=performance.now();tick()},
   on,big:()=>big,setBig,video:v}}

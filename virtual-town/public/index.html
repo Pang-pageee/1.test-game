@@ -140,12 +140,13 @@ body.timed #note{top:106px}body.inner #timer{top:134px}
 /* 전광판 영상. 작게 숨겨 두고 3D 전광판에 비추며, 크게 보기를 누르면 화면을 채운다 */
 #tv{position:absolute;left:0;bottom:0;width:4px;height:4px;opacity:.01;pointer-events:none;overflow:hidden}
 #tv video{width:100%;height:100%;object-fit:contain;display:block}#tvclose{display:none}
+#tvload{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--ink);color:#fff;border-radius:12px;padding:10px 18px;white-space:nowrap}
 #tv.big{inset:0;width:auto;height:auto;opacity:1;pointer-events:auto;background:#000;z-index:5}
 #tv.big #tvclose{display:block;position:absolute;right:12px;top:12px;background:var(--card)}
 #tvbar{position:absolute;left:12px;bottom:12px;display:flex;gap:8px;z-index:6}#tvbar button{background:var(--card);font-weight:600}
 #tv.big+#tvbar #tvbig{display:none}
 </style>
-<div id="tv"><video id="tvv" playsinline webkit-playsinline preload="auto" disablepictureinpicture></video><button id="tvclose">닫기</button></div>
+<div id="tv"><video id="tvv" playsinline webkit-playsinline preload="auto" disablepictureinpicture></video><span id="tvload" role="status" hidden>영상을 불러오는 중입니다</span><button id="tvclose">닫기</button></div>
 <div id="tvbar" hidden><button id="tvbig">영상 크게 보기</button><button id="tvsound">소리 끄기</button></div>
 <style>
 /* 게임관 전환: 원이 닫혔다가 큰 공간으로 열린다 */
