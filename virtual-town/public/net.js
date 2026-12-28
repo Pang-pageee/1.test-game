@@ -25,8 +25,6 @@ $('jform').onsubmit=e=>{e.preventDefault();const n=$('nick').value.trim();if([..
 function drop(o){S.remove(o.g);o.g.traverse(m=>{if(m.isSprite){m.userData.gone=true;m.material.map?.dispose();m.material.dispose()}})}
 function mine(p){if(me.g)S.remove(me.g);Object.assign(me,person(p.look,p.team,p.name));me.x=p.x;me.z=p.z;me.yaw=p.yaw;A.setHome(A.spawnAt?A.spawnAt(p.slot):SPAWN[p.slot]);A.snap();$('dot').setAttribute('fill',TEAM[p.team]);A.setTeam?.(p.team);id=p.id;const o=others.get(id);if(o){drop(o);others.delete(id)}}
 let known=[null,null,null,null];
-/* 점수판: 바뀐 팀의 숫자만 잠깐 커진다 */
-let shown=null;function score(s){if(!s)return;for(const t of teams){const b=$('s-'+t);b.textContent=s[t];if(shown&&shown[t]!==s[t]){b.parentNode.classList.remove('up');void b.offsetWidth;b.parentNode.classList.add('up')}}shown={red:s.red,blue:s.blue}}
 /* 타이머: 서버가 준 남은 시간을 받아 화면에서 센다 */
 let tm=null,warned=false;const leftMs=()=>tm.state==='run'?Math.max(0,tm.end-Date.now()):tm.left;
 function timer(m){if(!m)return;const was=tm?.state;tm={state:m.state,left:m.left,end:Date.now()+m.left};if(m.left>60500)warned=false;else if(was===undefined)warned=true;
@@ -47,8 +45,7 @@ const H={
   /* 이 탭이 가진 정보만 지운다. 저장된 접속 정보는 새 탭이 쓰고 있으므로 남겨 둔다 */
   moved(){token=null;stop=true;say('다른 화면에서 접속해 이 화면은 연결을 끊었습니다.',60000)},
   tp(m){me.x=m.x;me.z=m.z;A.snap();if(m.home)say('광장으로 돌아왔습니다.')},
-  score,
-  roster(m){score(m.scores);const seen=new Set();for(const p of m.players){if(p.id===id||!p.on)continue;seen.add(p.id);let o=others.get(p.id);if(o&&(o.team!==p.team||o.name!==p.name)){drop(o);o=null}
+  roster(m){const seen=new Set();for(const p of m.players){if(p.id===id||!p.on)continue;seen.add(p.id);let o=others.get(p.id);if(o&&(o.team!==p.team||o.name!==p.name)){drop(o);o=null}
       if(!o){o={...person(p.look,p.team,p.name),team:p.team,name:p.name,x:p.x,z:p.z,tx:p.x,tz:p.z,yaw:p.yaw,ty:p.yaw,step:0};others.set(p.id,o)}}
     for(const[k,o]of others)if(!seen.has(k)){drop(o);others.delete(k)}
     const opened=m.doors.filter((d,i)=>d&&!known[i]).length;m.doors.forEach((d,i)=>{if(known[i]!==d){setDoor(i+1,d,!d||opened>1);known[i]=d}});if(opened>1)say(`게임관 ${opened}곳이 개방되었습니다. 이동해 주세요!`);timer(m.timer);A.tv?.set(m.video);$('who').textContent=`접속 ${m.players.filter(p=>p.on).length}명`},

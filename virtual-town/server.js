@@ -9,8 +9,6 @@ const newCode=()=>crypto.randomBytes(4).toString('hex');
 let code=process.env.SESSION_CODE||newCode();
 /* 팀 정원: MAX_PER_TEAM을 주면 그 인원까지만, 없거나 0이면 제한 없음 */
 const MAX=Math.max(0,Math.floor(+process.env.MAX_PER_TEAM||0)),LOOKS=16,AWAY=(+process.env.AWAY_SECONDS||180)*1000,SPEED=4.5,players=new Map(),gms=new Set();
-/* 팀 점수: 운영자만 바꾼다. 0~9999 */
-const scores={red:0,blue:0},scoreMsg=()=>({t:'score',...scores});
 /* 타이머: 남은 시간의 기준은 서버. state는 off, run, pause, end */
 const timer={state:'off',left:0,end:0,close:true};let timerH;
 const timerMsg=()=>({t:'timer',state:timer.state,left:timer.state==='run'?Math.max(0,timer.end-Date.now()):timer.left});
@@ -57,7 +55,7 @@ const pub=p=>({id:p.id,name:p.name,look:p.look,team:p.team,slot:p.slot,on:!!p.ws
 /* 끊긴 지 오래된 자리(기본 3분)는 팀이 꽉 찼을 때 새 참가자에게 내준다 */
 const away=p=>!p.ws&&Date.now()-p.off>AWAY,busy=t=>[...players.values()].filter(p=>p.team===t&&!away(p)).length;
 const lobby=()=>({t:'lobby',red:busy('red'),blue:busy('blue'),max:MAX,login});
-const roster=()=>({t:'roster',players:[...players.values()].map(pub),doors,scores,timer:timerMsg(),video:videoMsg()});
+const roster=()=>({t:'roster',players:[...players.values()].map(pub),doors,timer:timerMsg(),video:videoMsg()});
 const all=m=>{for(const w of wss.clients)if(w.role)send(w,m)};
 const sync=()=>{all(roster());for(const w of wss.clients)if(!w.role)send(w,lobby())};
 const home=p=>{Object.assign(p,spawnAt(p.slot));send(p.ws,{t:'tp',x:p.x,z:p.z,home:true})};
@@ -153,9 +151,7 @@ function gm(ws,m){const p=players.get(m.id);
   if(m.t==='team'&&p){if(!setTeam(p,m.team))send(ws,{t:'no',why:`그 팀은 ${MAX}명이 모두 찼습니다.`});sync()}
   if(m.t==='kick'&&p){send(p.ws,{t:'gone',kicked:true});if(p.ws){p.ws.role=null;p.ws.p=null}p.ws=null;players.delete(p.id);sync()}
   if(m.t==='home'){for(const q of players.values())home(q);sync()}
-  if(m.t==='score'&&['red','blue'].includes(m.team)&&Number.isInteger(m.add)&&Math.abs(m.add)<=1000){scores[m.team]=Math.min(9999,Math.max(0,scores[m.team]+m.add));all(scoreMsg());console.log(`점수 레드 ${scores.red} : ${scores.blue} 블루`)}
-  if(m.t==='score0'){scores.red=scores.blue=0;all(scoreMsg())}
-  if(m.t==='reset'){setTimer('off');setVideo('off');tellVideos();scores.red=scores.blue=0;for(const q of players.values()){send(q.ws,{t:'gone',kicked:true});if(q.ws){q.ws.role=null;q.ws.p=null}}players.clear();doors.fill(false);code=newCode();tellGm();sync()}
+  if(m.t==='reset'){setTimer('off');setVideo('off');tellVideos();for(const q of players.values()){send(q.ws,{t:'gone',kicked:true});if(q.ws){q.ws.role=null;q.ws.p=null}}players.clear();doors.fill(false);code=newCode();tellGm();sync()}
   console.log(new Date().toLocaleTimeString('ko-KR'),'GM',m.t,m.n??p?.name??'')}
 setInterval(()=>{all({t:'p',p:[...players.values()].filter(p=>p.ws).map(p=>[p.id,+p.x.toFixed(2),+p.z.toFixed(2),+p.yaw.toFixed(2)])})},80);
 setInterval(()=>{for(const w of wss.clients)w.n=0},1000);
