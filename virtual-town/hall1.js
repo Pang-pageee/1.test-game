@@ -15,7 +15,7 @@ export function loadCase(file){let c;try{c=JSON.parse(fs.readFileSync(file,'utf8
   const A=Array.isArray,str=s=>typeof s==='string',ok=c&&str(c.title)&&A(c.intro)&&A(c.suspects)&&A(c.cards)&&c.cards.length===2&&c.cards.every(r=>A(r)&&r.length===7&&r.every(k=>k&&str(k.title)&&A(k.text)))&&A(c.questions)&&c.questions.length>=2&&c.questions.every(q=>q&&str(q.q)&&A(q.options)&&Number.isInteger(q.answer)&&q.answer>=0&&q.answer<q.options.length)&&A(c.hints)&&A(c.reveal)&&c.reveal.length>0;
   return ok?{c,why:''}:{c:sample(),broken:true,why:'사건 파일에 빠진 항목이 있어 견본으로 진행합니다.'}}
 
-export function hall1({players,gms,send,file,box,place,open,close,stopVideo}){
+export function hall1({players,gms,send,file,box,place,open,stopVideo}){
 let C,why,broken,IMG,st,one=true; /* one: 한 사람이 방 하나만, 끄면 누구나 모든 방 */
 function load(){({c:C,why,broken}=loadCase(file));const r=images(C,file);IMG=r.m;if(r.miss.length)why=`${path.basename(file).replace(/\.json$/i,'')} 폴더에 그림이 없습니다: ${r.miss.slice(0,4).join(', ')}${r.miss.length>4?` 외 ${r.miss.length-4}개`:''}`}
 load();
@@ -70,9 +70,9 @@ const push=()=>{for(const p of players.values())tell(p);tellGm()};
 const cry=(text,t)=>{for(const p of players.values())if(!t||p.team===t)send(p.ws,{t:'h1say',text});if(!t)for(const g of gms())send(g,{t:'h1say',text})};
 
 /* 자리: 회의실은 자기 팀 탁자 둘레, 홀은 전광판 앞 */
-const each=f=>{const n={red:0,blue:0};for(const p of players.values())f(p,n[p.team]++)};
+const each=(f,who=()=>true)=>{const n={red:0,blue:0};for(const p of players.values())if(who(p))f(p,n[p.team]++)};
 const toMeet=()=>each((p,i)=>{const a=(i%7)/7*Math.PI*2+Math.PI/2,k=1+Math.floor(i/7)*.12;place(p,box.x0+(p.team==='red'?7.5:34.5)+Math.cos(a)*3.6*k,21.5+Math.sin(a)*2.2*k)});
-const toHall=()=>each((p,i)=>place(p,box.x0+21+(i%7-3)*2.1,(p.team==='red'?10.4:12.6)+Math.floor(i/7)*.9));
+const toHall=who=>each((p,i)=>place(p,box.x0+21+(i%7-3)*2.1,(p.team==='red'?10.4:12.6)+Math.floor(i/7)*.9),who);
 function phase(id){st.show=null;st.i=PHASES.indexOf(id);st.scene=0;st.left=scenes()?sceneSec():id==='intro'?0:sec(id)||0; /* 사건 소개는 운영자가 넘길 때까지 기다린다 */
   for(const t of TEAMS)if(st.share[t])st.share[t].left=0;
   if(id==='intro'||id==='reveal')toHall();if(id==='meet1'||id==='meet2')toMeet();
@@ -113,7 +113,8 @@ function play(p,m){if(!running())return;const say=text=>send(p.ws,{t:'h1say',tex
   if(m.do==='claim'){const z=st.quiz;if(z.turn||z.wait>0)return;give(t,false);cry(`${KO[t]}이 정답에 도전합니다!`);return push()}
   if(m.do==='answer')answer(p,m)}
 function gm(m){if(/^(card|hintText)/.test(m.do))return edit(m);if(m.do==='show')return show(m.i,m.auto);if(m.do==='one'){one=!!m.on;return push()}
-  if(m.do==='start'&&!running())start();if(m.do==='stop'){stop();close()}if(m.do==='next')next();
+  if(m.do==='start'&&!running())start();/* 끝내도 광장으로 보내지 않고, 안에 있던 사람을 전광판 앞에 모은다. 문은 열어 둔다 */
+  if(m.do==='stop'&&running()){stop();toHall(p=>p.x>box.x0&&p.x<box.x1);cry('게임이 끝났습니다. 전광판 앞에 모여 주세요.')}if(m.do==='next')next();
   if(m.do==='pause'&&running()){st.paused=!st.paused;push()}
   /* 도전 중이면 화면에 보이는 답변 시간을, 아니면 단계 시간을 바꾼다 */
   if(m.do==='add'&&running()&&(m.sec===60||m.sec===-60)){const o=st.quiz.turn?st.quiz:st;if(o.left>0&&o.left+m.sec>0){o.left+=m.sec;push()}}

@@ -93,8 +93,8 @@ body:has(#sheet:not([hidden]) .clue) #hud{z-index:5;left:auto;right:8px;top:64px
 <section id="panel" hidden aria-label="맵 시험 도구">
   <h2>게임관 문</h2>
   <div id="doors"></div>
-  <label for="speed">이동 속도 <output id="spd">4.5 m/s</output></label>
-  <input type="range" id="speed" min="3" max="8" step="0.5" value="4.5">
+  <label for="speed">이동 속도 <output id="spd">6.0 m/s</output></label>
+  <input type="range" id="speed" min="3" max="8" step="0.5" value="6">
   <div id="tools">
     <button id="wide" aria-pressed="false">전체 보기</button>
     <button id="home">광장으로 복귀</button>
@@ -367,7 +367,7 @@ function setDoor(n,open,quiet){const h=halls[n-1];h.open=open;h.tag.material.map
   else if(!quiet)say(open?`제${n} 게임관이 개방되었습니다. 이동해 주세요!`:`제${n} 게임관이 잠겼습니다.`)}
 $('doors').onclick=e=>{const b=e.target.closest('button');if(b)setDoor(+b.dataset.n,b.getAttribute('aria-pressed')!=='true')};
 $('open').onclick=()=>{const p=$('panel');p.hidden=!p.hidden;$('open').setAttribute('aria-expanded',!p.hidden)};
-let speed=4.5,wide=false,snap=true;
+let speed=6,wide=false,snap=true;
 $('speed').oninput=e=>{speed=+e.target.value;$('spd').textContent=speed.toFixed(1)+' m/s'};
 $('wide').onclick=()=>{wide=!wide;$('wide').setAttribute('aria-pressed',wide);$('wide').textContent=wide?'내 캐릭터 보기':'전체 보기'};
 $('home').onclick=()=>{goHome();say('광장으로 돌아왔습니다.')};

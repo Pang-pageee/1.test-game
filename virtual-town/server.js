@@ -8,7 +8,7 @@ const newToken=()=>crypto.randomBytes(18).toString('base64url');
 const newCode=()=>crypto.randomBytes(4).toString('hex');
 let code=process.env.SESSION_CODE||newCode();
 /* 팀 정원: MAX_PER_TEAM을 주면 그 인원까지만, 없거나 0이면 제한 없음 */
-const MAX=Math.max(0,Math.floor(+process.env.MAX_PER_TEAM||0)),LOOKS=16,AWAY=(+process.env.AWAY_SECONDS||180)*1000,SPEED=4.5,players=new Map(),gms=new Set();
+const MAX=Math.max(0,Math.floor(+process.env.MAX_PER_TEAM||0)),LOOKS=16,AWAY=(+process.env.AWAY_SECONDS||180)*1000,SPEED=6,players=new Map(),gms=new Set();
 /* 타이머: 남은 시간의 기준은 서버. state는 off, run, pause, end */
 const timer={state:'off',left:0,end:0,close:true};let timerH;
 const timerMsg=()=>({t:'timer',state:timer.state,left:timer.state==='run'?Math.max(0,timer.end-Date.now()):timer.left});
@@ -61,7 +61,7 @@ const sync=()=>{all(roster());for(const w of wss.clients)if(!w.role)send(w,lobby
 const home=p=>{Object.assign(p,spawnAt(p.slot));send(p.ws,{t:'tp',x:p.x,z:p.z,home:true})};
 /* 추리 게임. 사건 파일에는 정답이 있어 GitHub에 올리지 않고 서버 컴퓨터에만 둔다 */
 const duel=hall1({players,gms:()=>[...wss.clients].filter(w=>w.role==='gm'),send,file:process.env.CASE_FILE||path.join(path.dirname(ROOT),'case-hall1.json'),box:IN1,
-  place:(p,x,z)=>{p.x=x;p.z=z;p.yaw=Math.PI;send(p.ws,{t:'tp',x,z})},open:()=>{setTimer('off');doors[0]=true;sync()},close:()=>{closeHalls([0]);sync()},stopVideo:()=>{if(video.state!=='off'){setVideo('off');all(videoMsg());tellVideos()}}});
+  place:(p,x,z)=>{p.x=x;p.z=z;p.yaw=Math.PI;send(p.ws,{t:'tp',x,z})},open:()=>{setTimer('off');doors[0]=true;sync()},stopVideo:()=>{if(video.state!=='off'){setVideo('off');all(videoMsg());tellVideos()}}});
 /* 운영자 화면에서 올린 조사 카드 그림 */
 function saveCard(q,r,u){const end=(c,t)=>{if(!r.headersSent)r.writeHead(c,{'Content-Type':'text/plain; charset=utf-8',Connection:'close'});r.end(t)};
   if(q.method!=='POST'||u.searchParams.get('key')!==GM_KEY)return end(403,'운영자만 올릴 수 있습니다.');
