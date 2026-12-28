@@ -75,11 +75,22 @@ body.inner h1{display:none}
 .game{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.game button{padding:6px 4px;font-size:15px}.game button:disabled{opacity:.45;cursor:default}#gstart{background:var(--go);color:#fff}
 #panel label.chk{justify-content:flex-start;gap:8px;align-items:center;min-height:44px;margin-bottom:6px}#gfast{width:22px;height:22px;accent-color:var(--go)}
 </style>
+<style>
+#h1who{position:absolute;right:12px;top:146px;width:136px;background:var(--card);font-weight:600;padding:6px 8px}
+#sheet.card #sbody{display:block;min-height:0}#sheet small{font-size:15px}#sheet h3{font:400 19px/1.2 "Do Hyeon",sans-serif;margin:14px 0 8px}
+.pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.pick button{text-align:left;border:3px solid transparent}.pick button[aria-pressed=true]{border-color:var(--go);background:#dff0e4}#send:disabled{opacity:.5;cursor:default}
+#sheet table{width:100%;border-collapse:collapse;font-size:16px}#sheet th,#sheet td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}#sheet td:nth-child(n+3){white-space:nowrap}
+@media(max-width:560px){#h1who{top:56px;right:auto;left:12px}}
+#sheet:is(.card,.movie):has(.clue){inset:0;background:#0a0d10;pointer-events:auto;z-index:4}
+#sheet:has(.clue)>div{width:100%;height:100%;max-height:none;padding:0;border-radius:0;background:none;overflow:hidden;box-shadow:none}#sheet:has(.clue) #sbody{height:100%;display:block}
+.clue{width:100%;height:100%;overflow:hidden;cursor:zoom-in;-webkit-touch-callout:none}.clue img{width:100%;height:100%;min-height:0;object-fit:contain;display:block}.clue.zoom{display:block;overflow:auto;cursor:zoom-out;touch-action:pan-x pan-y}.clue.zoom img{height:auto;width:max(1500px,170vw)}
+.hints{position:absolute;left:12px;right:12px;bottom:12px;background:rgba(255,253,246,.96);border-radius:12px;padding:8px 16px}.hints p{margin:3px 0;font-size:15px}
+body:has(#sheet:not([hidden]) .clue) #hud{z-index:5;left:auto;right:8px;top:64px;transform:none;padding:6px 10px;width:auto;min-width:0;display:block}body:has(#sheet:not([hidden]) .clue) #htime{font-size:22px}body:has(#sheet:not([hidden]) .clue) #hname{display:none}body:has(#sheet:not([hidden]) .clue) :is(#htip){display:none}body:has(#sheet:not([hidden]) .hints) #hud{display:none}
+@media(max-height:430px){#sheet{inset:12px}#sheet table{font-size:15px}#sheet th,#sheet td{padding:3px 8px}}
+</style>
+<button id="h1who" hidden>등장인물</button>
 <div id="sheet" hidden><div><button id="sclose">닫기</button><div id="sbody"></div></div></div>
 <section id="panel" hidden aria-label="맵 시험 도구">
-  <h2>제1 게임관 추리 게임</h2>
-  <div class="game"><button id="gstart">게임 시작</button><button id="gpause" disabled>일시정지</button><button id="gnext" disabled>다음 단계</button></div>
-  <label class="chk" for="gfast"><input type="checkbox" id="gfast">단계마다 12초로 빠르게 시험</label>
   <h2>게임관 문</h2>
   <div id="doors"></div>
   <label for="speed">이동 속도 <output id="spd">4.5 m/s</output></label>
@@ -346,8 +357,8 @@ $('map').innerHTML=MAP.roads.map(r=>`<rect x="${r[0]}" y="${r[1]}" width="${r[2]
 $('doors').innerHTML=halls.map(h=>`<button data-n="${h.n}" aria-pressed="false">제${h.n} 게임관<span>잠김</span></button>`).join('');
 
 const inside=(h,m=0)=>me.x>h.box.x0-m&&me.x<h.box.x1+m&&me.z>h.box.z0-m&&me.z<h.box.z1+m;
-let game=null,homeAt=SPAWN[0];
-function goHome(){
+let game=null,homeAt=SPAWN[0];const WATCH=location.pathname==='/watch';
+function goHome(){if(WATCH)return;
   if(game?.inner())setTimeout(()=>game.aborted());me.x=homeAt.x;me.z=homeAt.z;me.yaw=Math.PI/4;snap=true;goal=null}
 function setDoor(n,open,quiet){const h=halls[n-1];h.open=open;h.tag.material.map=h.tex[+open];h.pad.color.set(open?'#3fd08f':'#54524a');
   $('m'+n).setAttribute('stroke',open?'#fff':'none');
@@ -400,7 +411,7 @@ $('askyes').onclick=()=>{if(!asking)return;closeAsk();act()};$('askno').onclick=
 function prompt(){if(game.inner()){const b=$('act'),s=game.busy()?'':game.prompt();if(s!==b.dataset.s){b.dataset.s=s;b.hidden=!s;b.textContent=s;b.classList.toggle('no',s==='잠김')}return}
   const n=halls.find(h=>Math.abs(me.x-h.cx)<3&&Math.abs(me.z-h.dz)<3.2)||null,b=$('act');const s=n?(n.open?(inside(n)?'나가기':'들어가기'):'잠김'):'';if(s!==b.dataset.s){b.dataset.s=s;b.hidden=!s;b.textContent=s;b.classList.toggle('no',s==='잠김')}near=n}
 
-function push(){const r=.42;if(game.inner())game.bounds();else{me.x=Math.min(MAP.w-.7,Math.max(.7,me.x));me.z=Math.min(MAP.d-.7,Math.max(.7,me.z))}
+function push(){const r=.42;if(game.inner())game.bounds();if(WATCH)return;if(game.inner());else{me.x=Math.min(MAP.w-.7,Math.max(.7,me.x));me.z=Math.min(MAP.d-.7,Math.max(.7,me.z))}
   for(const s of solids){if(!s.on)continue;const qx=Math.max(s.x0,Math.min(me.x,s.x1)),qz=Math.max(s.z0,Math.min(me.z,s.z1));let dx=me.x-qx,dz=me.z-qz,l=Math.hypot(dx,dz);
     if(l>=r)continue;if(l>1e-6){me.x=qx+dx/l*r;me.z=qz+dz/l*r}else{const a=[me.x-s.x0,s.x1-me.x,me.z-s.z0,s.z1-me.z],m=a.indexOf(Math.min(...a));if(m===0)me.x=s.x0-r;if(m===1)me.x=s.x1+r;if(m===2)me.z=s.z0-r;if(m===3)me.z=s.z1+r}}
   for(const c of rounds){const dx=me.x-c.x,dz=me.z-c.z,l=Math.hypot(dx,dz)||1e-6,m=r+c.r;if(l<m){me.x=c.x+dx/l*m;me.z=c.z+dz/l*m}}}
@@ -452,7 +463,9 @@ game=crime({tv,T,S,mat,box,flat,many,paint,solid,me,people,TEAM,font,say,$,V,cam
   botsHome:()=>people.forEach((p,i)=>{if(!i)return;const s=SPAWN[i];p.g.visible=true;p.g.position.set(s.x,0,s.z);p.g.rotation.y=Math.PI/4;[...p.legs,...p.arms].forEach(m=>m.rotation.x=0)})});
 tv.mount(game);
 const {net}=await import('./net.js');
-const online=net({tv,S,me,person,LOOK,TEAM,SPAWN,spawnAt,setDoor,say,people,setTeam:t=>game.setTeam(t),setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
+const online=net({watch:WATCH,game,tv,S,me,person,LOOK,TEAM,SPAWN,spawnAt,setDoor,say,people,setTeam:t=>game.setTeam(t),setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
+/* 관전: 큰 실내 전체를 위에서 본다 */
+if(WATCH){me.x=game.OX+21;me.z=13;me.g.visible=ring.visible=false;$('wide').click();$('open').hidden=false;$('open').textContent='가까이 보기';$('open').onclick=()=>{$('wide').click();$('open').textContent=wide?'가까이 보기':'전체 보기'};document.title='게임관1 관전'}
 window.town={online,tv,game,MAP,SPAWN,me,halls,setDoor,update,act,render:()=>R.render(S,cam),start:()=>R.setAnimationLoop(loop),stop:()=>R.setAnimationLoop(null),info:R.info,keys,cam};
 size();R.shadowMap.needsUpdate=true;$('note').classList.remove('on');R.setAnimationLoop(loop);
 </script>

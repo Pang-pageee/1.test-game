@@ -4,7 +4,7 @@ const code=new URLSearchParams(location.search).get('s')||'';let token=null,ws,i
 let login='';try{token=localStorage.getItem('vt-token')}catch{}
 const keep=t=>{token=t;try{t?localStorage.setItem('vt-token',t):localStorage.removeItem('vt-token')}catch{}};
 /* GitHub 입장 화면에서 넘어오면 접속 정보가 주소 끝(#t=)에 있다. 저장한 뒤 주소에서 지운다 */
-{const t=new URLSearchParams(location.hash.slice(1)).get('t');if(t){keep(t);history.replaceState(null,'',location.pathname+location.search)}}
+if(!A.watch){const t=new URLSearchParams(location.hash.slice(1)).get('t');if(t){keep(t);history.replaceState(null,'',location.pathname+location.search)}}
 /* 저장된 정보가 내 것일 때만 지운다 */
 const forget=()=>{try{if(localStorage.getItem('vt-token')===token)localStorage.removeItem('vt-token')}catch{}token=null};
 people.forEach(p=>S.remove(p.g));const others=new Map();
@@ -24,6 +24,9 @@ $('jform').onsubmit=e=>{e.preventDefault();const n=$('nick').value.trim();if([..
   if(!ws||ws.readyState!==1)return err('서버에 연결하는 중입니다. 잠시 후 다시 눌러 주세요.');$('nick').blur();$('jbtn').disabled=true;ws.send(JSON.stringify({t:'join',code,name:n,look,team}))};
 function drop(o){S.remove(o.g);o.g.traverse(m=>{if(m.isSprite){m.userData.gone=true;m.material.map?.dispose();m.material.dispose()}})}
 function mine(p){if(me.g)S.remove(me.g);Object.assign(me,person(p.look,p.team,p.name));me.x=p.x;me.z=p.z;me.yaw=p.yaw;A.setHome(A.spawnAt?A.spawnAt(p.slot):SPAWN[p.slot]);A.snap();$('dot').setAttribute('fill',TEAM[p.team]);A.setTeam?.(p.team);id=p.id;const o=others.get(id);if(o){drop(o);others.delete(id)}}
+/* 관전 화면(/watch): 운영자 권한으로 접속해 보기만 한다 */
+const WATCH=A.watch;if(WATCH){me.g.visible=false;A.setTeam?.(null)}
+A.game.wire(x=>{if(id&&ws?.readyState===1)ws.send(JSON.stringify(x))});
 let known=[null,null,null,null];
 /* 타이머: 서버가 준 남은 시간을 받아 화면에서 센다 */
 let tm=null,warned=false;const leftMs=()=>tm.state==='run'?Math.max(0,tm.end-Date.now()):tm.left;
@@ -36,11 +39,11 @@ function tick(){if(!tm)return;const on=tm.state!=='off',s=Math.ceil(leftMs()/100
 setInterval(tick,200);
 const H={
   timer,
-  video:m=>A.tv?.set(m),
+  video:m=>A.tv?.set(m),h1:m=>A.game.set(m),h1card:m=>A.game.card(m),h1say:m=>say(m.text,5000),
   lobby(m){login=m.login||'';if(!$('join').hidden&&away())return;teams.forEach(t=>{const full=m.max>0&&m[t]>=m.max;tb(t).disabled=full;tb(t).lastElementChild.textContent=full?`${m.max}명 마감`:m.max>0?`${m[t]} / ${m.max}명`:`${m[t]}명`;if(full&&team===t){team=null;tb(t).setAttribute('aria-pressed',false)}})},
   you(m){const first=!id;keep(m.token);mine(m.me);form(false);if(m.again)say(`${m.me.name}님, 쓰던 팀과 캐릭터로 다시 들어왔습니다.`,5000);else if(first)say(`${m.me.name}님, 광장에 도착했습니다. 가고 싶은 쪽을 누르고 있으면 걸어갑니다.`,5000);else if(tries)say('다시 연결되었습니다.')
     tries=0},
-  no(m){$('jbtn').disabled=false;err(m.why);if(m.field==='name')$('nick').focus()},
+  no(m){if(WATCH)return say(m.why,60000);$('jbtn').disabled=false;err(m.why);if(m.field==='name')$('nick').focus()},
   gone(m){forget();id=null;others.forEach(drop);others.clear();if(me.g)me.g.visible=false;if(away(m.kicked))return;form(true);if(m.kicked)err('운영자가 내보냈거나 세션이 끝났습니다.')},
   /* 이 탭이 가진 정보만 지운다. 저장된 접속 정보는 새 탭이 쓰고 있으므로 남겨 둔다 */
   moved(){token=null;stop=true;say('다른 화면에서 접속해 이 화면은 연결을 끊었습니다.',60000)},
@@ -52,7 +55,7 @@ const H={
   p(m){for(const[k,x,z,y]of m.p){const o=others.get(k);if(o){o.tx=x;o.tz=z;o.ty=y}}}};
 let stop=false;
 function connect(){ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
-  ws.onopen=()=>{$('off').hidden=true;if(token)ws.send(JSON.stringify({t:'back',token}));else form(true)};
+  ws.onopen=()=>{$('off').hidden=true;if(WATCH)return ws.send(JSON.stringify({t:'gm',key:location.hash.slice(1)}));if(token)ws.send(JSON.stringify({t:'back',token}));else form(true)};
   ws.onmessage=e=>{const m=JSON.parse(e.data);H[m.t]?.(m)};
   ws.onclose=()=>{if(stop)return;tries++;$('off').hidden=false;$('jbtn').disabled=false;setTimeout(connect,Math.min(5000,800*tries))}}
 connect();

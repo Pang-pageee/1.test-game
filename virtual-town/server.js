@@ -1,7 +1,7 @@
 /* Virtual Town 서버: 입장, 팀 정원, 위치 동기화, 게임관 문, GM 권한 */
 import http from 'node:http';import fs from 'node:fs';import path from 'node:path';import os from 'node:os';import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';import {spawn} from 'node:child_process';
-import {pipeline} from 'node:stream';import {WebSocketServer} from 'ws';import QR from 'qrcode';
+import {pipeline} from 'node:stream';import {WebSocketServer} from 'ws';import QR from 'qrcode';import {hall1} from './hall1.js';
 const ROOT=path.join(path.dirname(fileURLToPath(import.meta.url)),'public'),PORT=+process.env.PORT||3000;
 const GM_KEY=process.env.GM_KEY||crypto.randomBytes(9).toString('base64url');
 const newToken=()=>crypto.randomBytes(18).toString('base64url');
@@ -13,9 +13,9 @@ const MAX=Math.max(0,Math.floor(+process.env.MAX_PER_TEAM||0)),LOOKS=16,AWAY=(+p
 const timer={state:'off',left:0,end:0,close:true};let timerH;
 const timerMsg=()=>({t:'timer',state:timer.state,left:timer.state==='run'?Math.max(0,timer.end-Date.now()):timer.left});
 function setTimer(state,left=0){clearTimeout(timerH);timer.state=state;timer.left=left;if(state==='run'){timer.end=Date.now()+left;timerH=setTimeout(timeUp,left)}}
-function timeUp(){setTimer('end');if(timer.close)closeHalls([0,1,2,3]);sync();console.log('타이머 종료')}
+function timeUp(){setTimer('end');/* 추리 게임이 진행 중이면 제1 게임관은 닫지 않는다 */if(timer.close)closeHalls(duel.running()?[1,2,3]:[0,1,2,3]);sync();console.log('타이머 종료')}
 /* 문을 닫고 안에 있던 사람은 광장으로 보낸다 */
-function closeHalls(l){for(const i of l)doors[i]=false;for(const p of players.values())if(l.some(i=>inHall(p,i)))home(p)}
+function closeHalls(l){if(l.includes(0))duel.stop();for(const i of l)doors[i]=false;for(const p of players.values())if(l.some(i=>inHall(p,i)))home(p)}
 /* 제1 게임관의 큰 실내: 마을 밖 별도 좌표에 있다 (crime.js의 OX, W, D와 같은 값) */
 const IN1={x0:240,x1:282,z0:0,z1:26},in1=p=>p.x>IN1.x0&&p.x<IN1.x1&&p.z>IN1.z0&&p.z<IN1.z1;
 const inHall=(p,i)=>inside(p,HALLS[i])||(i===0&&in1(p));
@@ -59,6 +59,9 @@ const roster=()=>({t:'roster',players:[...players.values()].map(pub),doors,timer
 const all=m=>{for(const w of wss.clients)if(w.role)send(w,m)};
 const sync=()=>{all(roster());for(const w of wss.clients)if(!w.role)send(w,lobby())};
 const home=p=>{Object.assign(p,spawnAt(p.slot));send(p.ws,{t:'tp',x:p.x,z:p.z,home:true})};
+/* 추리 게임. 사건 파일에는 정답이 있어 GitHub에 올리지 않고 서버 컴퓨터에만 둔다 */
+const duel=hall1({players,gms:()=>[...wss.clients].filter(w=>w.role==='gm'),send,file:process.env.CASE_FILE||path.join(path.dirname(ROOT),'case-hall1.json'),box:IN1,
+  place:(p,x,z)=>{p.x=x;p.z=z;p.yaw=Math.PI;send(p.ws,{t:'tp',x,z})},open:()=>{setTimer('off');doors[0]=true;sync()},close:()=>{closeHalls([0]);sync()}});
 const inside=(p,h)=>p.x>h.x0&&p.x<h.x1&&p.z>h.z0&&p.z<h.z1;
 function addresses(){const a=[];for(const[n,l]of Object.entries(os.networkInterfaces()))for(const i of l||[])if(i.family==='IPv4'&&!i.internal)a.push({ip:i.address,s:(/virtual|vmware|vethernet|docker|wsl|tailscale|zerotier|bridge|br-|utun/i.test(n)?10:0)+(i.address.startsWith('192.168.')?0:i.address.startsWith('10.')?1:i.address.startsWith('169.254.')?20:3)});
   return[...(tunnel?[tunnel]:[]),...a.sort((x,y)=>x.s-y.s).map(x=>`http://${x.ip}:${PORT}`)]}
@@ -84,9 +87,10 @@ const server=http.createServer(async(q,r)=>{try{
   if(u.pathname==='/qr'){if(u.searchParams.get('key')!==GM_KEY){r.writeHead(403);return r.end()}
     const b=u.searchParams.get('base')||'';if(!/^https?:\/\/[^\s/]+$/.test(b)){r.writeHead(400);return r.end()}
     r.writeHead(200,{'Content-Type':'image/svg+xml','Cache-Control':'no-store'});return r.end(await QR.toString(entry(b),{type:'svg',margin:2,errorCorrectionLevel:'M'}))}
+  if(u.pathname.startsWith('/clue/')){const g=duel.clue(u.pathname.slice(6));if(!g){r.writeHead(404);return r.end()}r.writeHead(200,{'Content-Type':g.type,'Content-Length':g.buf.length,'Cache-Control':'no-store'});return r.end(g.buf)}
   if(u.pathname.startsWith('/video/'))return sendVideo(q,r,u.pathname.slice(7));
   if(u.pathname==='/upload')return saveVideo(q,r,u);
-  let f=decodeURIComponent(u.pathname);f=f==='/'?'/index.html':f==='/gm'?'/gm.html':f;
+  let f=decodeURIComponent(u.pathname);f=f==='/'||f==='/watch'?'/index.html':f==='/gm'?'/gm.html':f;
   if(f==='/solo'){r.writeHead(302,{Location:'/solo/'});return r.end()}
   /* 혼자 하는 추리 게임에는 사건 정답이 있다. 공개 폴더 밖에 두고 서버 컴퓨터에서만 연다 */
   let base=ROOT;if(f.startsWith('/solo/')){if(!(/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(q.headers.host||'')&&/^(::1|(::ffff:)?127\.0\.0\.1)$/.test(q.socket.remoteAddress||''))){r.writeHead(403,{'Content-Type':'text/plain; charset=utf-8'});return r.end('서버 컴퓨터에서만 열 수 있습니다.')}
@@ -100,7 +104,7 @@ const wss=new WebSocketServer({server,path:'/ws',maxPayload:2048});
 wss.on('connection',ws=>{ws.alive=true;ws.n=0;ws.on('pong',()=>ws.alive=true);ws.on('error',()=>{});send(ws,lobby());
   ws.on('message',raw=>{if(++ws.n>60)return;let m;try{m=JSON.parse(raw)}catch{return}if(!m||typeof m!=='object')return;
     if(ws.role==='player')return play(ws.p,m,ws);if(ws.role==='gm')return gm(ws,m);
-    if(m.t==='gm'){if(m.key!==GM_KEY)return send(ws,{t:'no',why:'운영자 주소가 올바르지 않습니다.'});ws.role='gm';send(ws,gmInfo());tellVideos(ws);return send(ws,roster())}
+    if(m.t==='gm'){if(m.key!==GM_KEY)return send(ws,{t:'no',why:'운영자 주소가 올바르지 않습니다.'});ws.role='gm';send(ws,gmInfo());tellVideos(ws);send(ws,roster());return duel.tellGm(ws)}
     if(m.t==='back'){const p=[...players.values()].find(p=>p.token===m.token);if(!p)return send(ws,{t:'gone'});return enter(ws,p)}
     if(m.t==='join'){const no=(why,field)=>send(ws,{t:'no',why,field});
       if(m.code!==code)return no('만료된 입장 주소입니다. 화면의 QR 코드를 다시 스캔해 주세요.');
@@ -118,19 +122,22 @@ wss.on('connection',ws=>{ws.alive=true;ws.n=0;ws.on('pong',()=>ws.alive=true);ws
       players.set(p.id,p);enter(ws,p)}});
   ws.on('close',()=>{if(ws.p&&ws.p.ws===ws){ws.p.ws=null;ws.p.off=Date.now();sync()}})});
 function enter(ws,p,again){if(p.ws&&p.ws!==ws){send(p.ws,{t:'moved'});p.ws.role=null;p.ws.p=null;p.ws.close()}
-  p.ws=ws;ws.p=p;ws.role='player';p.at=Date.now();send(ws,{t:'you',token:p.token,me:pub(p),again});sync()}
-function play(p,m,ws){if(m.t!=='m'||p.ws!==ws)return;const{x,z,yaw}=m;if(![x,z,yaw].every(Number.isFinite))return;
+  p.ws=ws;ws.p=p;ws.role='player';p.at=Date.now();send(ws,{t:'you',token:p.token,me:pub(p),again});sync();duel.push()}
+function play(p,m,ws){if(m.t==='h1'&&p.ws===ws)return duel.play(p,m);if(m.t!=='m'||p.ws!==ws)return;const{x,z,yaw}=m;if(![x,z,yaw].every(Number.isFinite))return;
   const now=Date.now(),dt=Math.min(1,(now-p.at)/1000),d=Math.hypot(x-p.x,z-p.z);p.at=now;
   const viaDoor=HALLS.some((h,i)=>doors[i]&&Math.hypot(p.x-h.cx,p.z-h.dz)<4.6&&Math.hypot(x-h.cx,z-h.dz)<4.6);
   const to={x,z},locked=HALLS.some((h,i)=>!doors[i]&&inHall(to,i));
   /* 큰 실내는 문 앞에서만 들어가고, 나가는 곳에서 문 앞으로만 나온다 */
   const h1=HALLS[0],atDoor=q=>Math.hypot(q.x-h1.cx,q.z-h1.dz)<4.6,atExit=q=>in1(q)&&Math.abs(q.x-IN1.x0-21)<6&&q.z>17;
-  const was=in1(p),now1=in1(to),warp=was!==now1&&(now1?doors[0]&&(atDoor(p)||inside(p,h1))&&atExit(to):atExit(p)&&atDoor(to));
+  const was=in1(p),now1=in1(to),warp=was!==now1&&(now1?doors[0]&&(atDoor(p)||inside(p,h1))&&atExit(to):!duel.running()&&atExit(p)&&atDoor(to));
   const outside=!now1&&(x<0||x>80||z<0||z>60);
   if(outside||locked||(was!==now1&&!warp)||(d>SPEED*dt*1.5+1&&!viaDoor&&!warp))return send(ws,{t:'tp',x:p.x,z:p.z});
   p.x=x;p.z=z;p.yaw=yaw}
 function setTeam(p,team){if(!['red','blue'].includes(team)||p.team===team)return true;const s=freeSlot(team);if(s<0)return false;p.team=team;p.slot=s;send(p.ws,{t:'you',token:p.token,me:pub(p)});home(p);return true}
 function gm(ws,m){const p=players.get(m.id);
+  if(m.t==='h1')duel.gm(m);
+  /* 게임 중에 실수로 문을 닫거나 모두 내보내지 않게 막는다 */
+  if(duel.running()&&(m.t==='home'||(m.t==='doors'&&!m.open)||(m.t==='door'&&m.n===1&&!m.open)))return send(ws,{t:'no',why:'추리 게임이 진행 중입니다. 먼저 "게임 끝내기"를 눌러 주세요.'});
   if(m.t==='door'&&HALLS[m.n-1]){if(m.open)doors[m.n-1]=true;else closeHalls([m.n-1]);sync()}
   if(m.t==='doors'){if(m.open)doors.fill(true);else closeHalls([0,1,2,3]);sync()}
   if(m.t==='timer'){const now=timerMsg().left,s=timer.state,on=s==='run'||s==='pause';
@@ -148,10 +155,10 @@ function gm(ws,m){const p=players.get(m.id);
     if(m.do==='resume'&&s==='pause')setVideo('play',video.pos);
     if(m.do==='stop'&&(!m.id||m.id===video.id))setVideo('off');
     all(videoMsg());tellVideos()}
-  if(m.t==='team'&&p){if(!setTeam(p,m.team))send(ws,{t:'no',why:`그 팀은 ${MAX}명이 모두 찼습니다.`});sync()}
-  if(m.t==='kick'&&p){send(p.ws,{t:'gone',kicked:true});if(p.ws){p.ws.role=null;p.ws.p=null}p.ws=null;players.delete(p.id);sync()}
+  if(m.t==='team'&&p){if(!setTeam(p,m.team))send(ws,{t:'no',why:`그 팀은 ${MAX}명이 모두 찼습니다.`});sync();duel.push()}
+  if(m.t==='kick'&&p){send(p.ws,{t:'gone',kicked:true});if(p.ws){p.ws.role=null;p.ws.p=null}p.ws=null;players.delete(p.id);sync();duel.push()}
   if(m.t==='home'){for(const q of players.values())home(q);sync()}
-  if(m.t==='reset'){setTimer('off');setVideo('off');tellVideos();for(const q of players.values()){send(q.ws,{t:'gone',kicked:true});if(q.ws){q.ws.role=null;q.ws.p=null}}players.clear();doors.fill(false);code=newCode();tellGm();sync()}
+  if(m.t==='reset'){duel.stop();setTimer('off');setVideo('off');tellVideos();for(const q of players.values()){send(q.ws,{t:'gone',kicked:true});if(q.ws){q.ws.role=null;q.ws.p=null}}players.clear();doors.fill(false);code=newCode();tellGm();sync()}
   console.log(new Date().toLocaleTimeString('ko-KR'),'GM',m.t,m.n??p?.name??'')}
 setInterval(()=>{all({t:'p',p:[...players.values()].filter(p=>p.ws).map(p=>[p.id,+p.x.toFixed(2),+p.z.toFixed(2),+p.yaw.toFixed(2)])})},80);
 setInterval(()=>{for(const w of wss.clients)w.n=0},1000);

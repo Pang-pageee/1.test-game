@@ -5,3 +5,7 @@ cloudflared
 cloudflared.exe
 
 virtual-town/videos/
+
+# 추리 게임 사건 파일: 정답이 들어 있어 공개 저장소에 올리지 않는다
+virtual-town/case-hall1*.json
+virtual-town/case-hall1*/
