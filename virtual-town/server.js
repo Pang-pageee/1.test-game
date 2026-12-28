@@ -61,7 +61,12 @@ const sync=()=>{all(roster());for(const w of wss.clients)if(!w.role)send(w,lobby
 const home=p=>{Object.assign(p,spawnAt(p.slot));send(p.ws,{t:'tp',x:p.x,z:p.z,home:true})};
 /* 추리 게임. 사건 파일에는 정답이 있어 GitHub에 올리지 않고 서버 컴퓨터에만 둔다 */
 const duel=hall1({players,gms:()=>[...wss.clients].filter(w=>w.role==='gm'),send,file:process.env.CASE_FILE||path.join(path.dirname(ROOT),'case-hall1.json'),box:IN1,
-  place:(p,x,z)=>{p.x=x;p.z=z;p.yaw=Math.PI;send(p.ws,{t:'tp',x,z})},open:()=>{setTimer('off');doors[0]=true;sync()},close:()=>{closeHalls([0]);sync()}});
+  place:(p,x,z)=>{p.x=x;p.z=z;p.yaw=Math.PI;send(p.ws,{t:'tp',x,z})},open:()=>{setTimer('off');doors[0]=true;sync()},close:()=>{closeHalls([0]);sync()},stopVideo:()=>{if(video.state!=='off'){setVideo('off');all(videoMsg());tellVideos()}}});
+/* 운영자 화면에서 올린 조사 카드 그림 */
+function saveCard(q,r,u){const end=(c,t)=>{if(!r.headersSent)r.writeHead(c,{'Content-Type':'text/plain; charset=utf-8',Connection:'close'});r.end(t)};
+  if(q.method!=='POST'||u.searchParams.get('key')!==GM_KEY)return end(403,'운영자만 올릴 수 있습니다.');
+  const l=[];let n=0;q.on('error',()=>{});q.on('data',c=>{if((n+=c.length)>8*1024**2){end(413,'그림은 8MB까지 올릴 수 있습니다.');return q.destroy()}l.push(c)});
+  q.on('end',()=>{try{duel.setCard(+u.searchParams.get('r'),+u.searchParams.get('n'),Buffer.concat(l));end(200,'ok')}catch(e){end(400,/[가-힣]/.test(e.message)?e.message:'그림을 저장하지 못했습니다.')}})}
 const inside=(p,h)=>p.x>h.x0&&p.x<h.x1&&p.z>h.z0&&p.z<h.z1;
 function addresses(){const a=[];for(const[n,l]of Object.entries(os.networkInterfaces()))for(const i of l||[])if(i.family==='IPv4'&&!i.internal)a.push({ip:i.address,s:(/virtual|vmware|vethernet|docker|wsl|tailscale|zerotier|bridge|br-|utun/i.test(n)?10:0)+(i.address.startsWith('192.168.')?0:i.address.startsWith('10.')?1:i.address.startsWith('169.254.')?20:3)});
   return[...(tunnel?[tunnel]:[]),...a.sort((x,y)=>x.s-y.s).map(x=>`http://${x.ip}:${PORT}`)]}
@@ -89,6 +94,8 @@ const server=http.createServer(async(q,r)=>{try{
     r.writeHead(200,{'Content-Type':'image/svg+xml','Cache-Control':'no-store'});return r.end(await QR.toString(entry(b),{type:'svg',margin:2,errorCorrectionLevel:'M'}))}
   if(u.pathname.startsWith('/clue/')){const g=duel.clue(u.pathname.slice(6));if(!g){r.writeHead(404);return r.end()}r.writeHead(200,{'Content-Type':g.type,'Content-Length':g.buf.length,'Cache-Control':'no-store'});return r.end(g.buf)}
   if(u.pathname.startsWith('/video/'))return sendVideo(q,r,u.pathname.slice(7));
+  if(u.pathname==='/h1card')return saveCard(q,r,u);
+  if(u.pathname==='/h1img'){const g=u.searchParams.get('key')===GM_KEY&&duel.image(u.searchParams.get('f'));if(!g){r.writeHead(404);return r.end()}r.writeHead(200,{'Content-Type':g.type,'Cache-Control':'private, max-age=600'});return r.end(g.buf)}
   if(u.pathname==='/upload')return saveVideo(q,r,u);
   let f=decodeURIComponent(u.pathname);f=f==='/'||f==='/watch'?'/index.html':f==='/gm'?'/gm.html':f;
   if(f==='/solo'){r.writeHead(302,{Location:'/solo/'});return r.end()}
@@ -135,7 +142,7 @@ function play(p,m,ws){if(m.t==='h1'&&p.ws===ws)return duel.play(p,m);if(m.t!=='m
   p.x=x;p.z=z;p.yaw=yaw}
 function setTeam(p,team){if(!['red','blue'].includes(team)||p.team===team)return true;const s=freeSlot(team);if(s<0)return false;p.team=team;p.slot=s;send(p.ws,{t:'you',token:p.token,me:pub(p)});home(p);return true}
 function gm(ws,m){const p=players.get(m.id);
-  if(m.t==='h1')duel.gm(m);
+  if(m.t==='h1'){try{duel.gm(m)}catch(e){send(ws,{t:'no',why:/[가-힣]/.test(e.message)?e.message:'저장하지 못했습니다.'})}}
   /* 게임 중에 실수로 문을 닫거나 모두 내보내지 않게 막는다 */
   if(duel.running()&&(m.t==='home'||(m.t==='doors'&&!m.open)||(m.t==='door'&&m.n===1&&!m.open)))return send(ws,{t:'no',why:'추리 게임이 진행 중입니다. 먼저 "게임 끝내기"를 눌러 주세요.'});
   if(m.t==='door'&&HALLS[m.n-1]){if(m.open)doors[m.n-1]=true;else closeHalls([m.n-1]);sync()}
@@ -150,7 +157,7 @@ function gm(ws,m){const p=players.get(m.id);
   if(m.t==='videos')return tellVideos(ws);
   if(m.t==='video'){const s=video.state;
     if(m.do==='play'){if(!videoFiles().includes(m.name))return send(ws,{t:'no',why:'videos 폴더에서 그 영상을 찾지 못했습니다.'});
-      video.name=m.name;video.id=crypto.randomBytes(9).toString('base64url');setVideo('play',-2500)} /* 2.5초 뒤 시작: 그동안 모두 미리 받는다 */
+      video.name=m.name;video.id=crypto.randomBytes(9).toString('base64url');setVideo('play',-2500);duel.hideShow()} /* 2.5초 뒤 시작: 그동안 모두 미리 받는다 */
     if(m.do==='pause'&&s==='play')setVideo('pause',Math.max(0,videoPos()));
     if(m.do==='resume'&&s==='pause')setVideo('play',video.pos);
     if(m.do==='stop'&&(!m.id||m.id===video.id))setVideo('off');

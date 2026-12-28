@@ -53,10 +53,12 @@ const since=()=>m.paused?0:(performance.now()-rx)/1000,remain=v=>Math.max(0,(v||
 const mm=v=>{const s=Math.ceil(v);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const scout=()=>ph()==='scout1'||ph()==='scout2',quiz=()=>m.quiz,inHall=()=>inner()&&me.z>=6&&me.z<=17;
 const roomAt=()=>inner()&&me.z<5.9?Math.min(6,Math.max(0,Math.floor(lx()/6))):null;
+/* 조사방 문은 늘 열려 있다. 초록색은 지금 카드를 볼 수 있는 방 */
 const mayEnter=i=>scout()&&!!m.rooms&&m.rooms[i]!==2,left=()=>quiz()?.turn?remain(m.quiz.left):quiz()?.wait>0?remain(m.quiz.wait):remain(m.left);
 const inMeet=()=>inner()&&me.z>17&&(team==='red'?lx()<15:lx()>27);
 function tip(){const z=quiz();
-  if(ph()==='ready')return'운영자가 게임을 시작하면 안내가 나와요';if(ph()==='intro')return'전광판에서 사건을 확인하세요';
+  if(ph()==='ready')return'운영자가 게임을 시작하면 안내가 나와요';if(ph()==='intro')return m.show?'전광판을 누르면 크게 볼 수 있어요':'곧 전광판에서 사건을 소개합니다';
+  if(scout()&&m.free)return'조사방에 들어가면 카드를 볼 수 있어요';
   if(scout())return m.rooms?.includes(1)?(m.rooms.includes(0)?'한 방 더 볼 수 있어요':'카드를 외우세요. 시간이 끝나면 사라져요'):'초록색 조사방 하나를 골라 들어가세요';
   if(ph()==='meet1')return'기억을 모으고 2차에 갈 방을 나누세요';
   if(z){if(z.turn)return z.turn===team?'우리 팀 차례! 전광판 앞에서 답하세요':`${KO[z.turn]}이 도전 중이에요`;if(z.wait>0)return'잠시 뒤 다시 도전할 수 있어요';return ph()==='meet2'?'추리가 끝나면 전광판 앞에서 도전하세요':'전광판 앞에서 먼저 도전하세요'}
@@ -69,13 +71,14 @@ const pic=(src,alt)=>`<div class="clue"><img src="${esc(src)}" alt="${esc(alt)}"
 $('sheet').addEventListener('click',e=>{const b=e.target.closest('.clue');if(!b)return;const r=e.target.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,on=b.classList.toggle('zoom');if(on){b.scrollLeft=x*b.scrollWidth-b.clientWidth/2;b.scrollTop=y*b.scrollHeight-b.clientHeight/2}});
 const cardHtml=(c,small)=>c.img?pic(c.img,c.title):`<small>${esc(small)}</small><h2>${esc(c.title)}</h2><ul>${c.text.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`;
 function boardData(){const p=ph(),z=quiz();
-  if(p==='intro')return{h:m.title,l:m.intro,img:m.scene?.img};
+  if(m.show)return{h:m.show.h||'사건 전개',l:m.show.l||[],img:m.show.img};
+  if(p==='intro')return{h:m.title,l:[tip()]};
   if(p==='reveal')return{h:m.scene.title,l:[m.scene.text],img:m.scene.img,n:`${m.scene.n} / ${m.scene.of}`};
   if(p==='result')return{h:m.winner?`${KO[m.winner]} 승리`:'무승부',l:m.answers.map(a=>`${a.q} ${a.a}`)};
   if(z)return{h:z.turn?`${KO[z.turn]} 도전 중`:z.wait>0?'다시 회의하세요':'정답 도전 가능',l:[`레드팀 ${z.prog.red+1}번 · 블루팀 ${z.prog.blue+1}번 질문 차례`,...z.open.map((q,i)=>`${i+1}. ${q}`)]};
   return{h:m.name,l:[tip()]}}
-function openBoard(){if(A.tv?.on()){A.stop();return A.tv.setBig(true)}const b=boardData();if(b.img)return show('movie',pic(b.img,b.h));show('board',`<h2>${esc(b.h)}</h2>${b.l.map(t=>`<p>${esc(t)}</p>`).join('')}${b.n?`<small>${b.n}</small>`:''}`)}
-function openPeople(){if(!m.suspects)return;if(m.people)return show('movie',pic(m.people,'등장인물 관계도')+(m.hints.length?`<div class="hints">${m.hints.map((h,i)=>`<p><b>힌트 ${i+1}</b> ${esc(h)}</p>`).join('')}</div>`:''));show('people',`<h2>용의자 명단</h2><table><thead><tr><th>이름</th><th>관계</th><th>키</th><th>쓰는 손</th></tr></thead><tbody>${m.suspects.map(s=>`<tr><th>${esc(s.name)}</th><td>${esc(s.role)}</td><td>${esc(s.height)}cm</td><td>${esc(s.hand)}</td></tr>`).join('')}</tbody></table>${m.hints.map((h,i)=>`<p><b>힌트 ${i+1}</b> ${esc(h)}</p>`).join('')}`)}
+function openBoard(){if(A.tv?.on()){A.stop();return A.tv.setBig(true)}cardOf='board';const b=boardData();if(b.img)return show('movie',pic(b.img,b.h));show('board',`<h2>${esc(b.h)}</h2>${b.l.map(t=>`<p>${esc(t)}</p>`).join('')}${b.n?`<small>${b.n}</small>`:''}`)}
+function openPeople(){if(!m.suspects)return;cardOf='';if(m.people)return show('movie',pic(m.people,'등장인물 관계도')+(m.hints.length?`<div class="hints">${m.hints.map((h,i)=>`<p><b>힌트 ${i+1}</b> ${esc(h)}</p>`).join('')}</div>`:''));show('people',`<h2>용의자 명단</h2><table><thead><tr><th>이름</th><th>관계</th><th>키</th><th>쓰는 손</th></tr></thead><tbody>${m.suspects.map(s=>`<tr><th>${esc(s.name)}</th><td>${esc(s.role)}</td><td>${esc(s.height)}cm</td><td>${esc(s.hand)}</td></tr>`).join('')}</tbody></table>${m.hints.map((h,i)=>`<p><b>힌트 ${i+1}</b> ${esc(h)}</p>`).join('')}`)}
 $('h1who').onclick=openPeople;
 function openShare(){show('share',`<h2>공유권 쓰기</h2><p>우리 팀은 딱 한 번, 카드 한 장을 팀 전체가 1분 동안 다시 볼 수 있어요.</p>${m.share.titles.map((l,r)=>`<h3>${r+1}차 카드</h3><div class="pick">${l.map((t,n)=>`<button data-r="${r}" data-n="${n}">${n+1}. ${esc(t)}</button>`).join('')}</div>`).join('')}<div class="row"><button id="send" disabled>카드를 골라 주세요</button></div>`);
   let v=null;$('sbody').onclick=e=>{const b=e.target.closest('.pick button');if(!b||sheet!=='share')return;v=b;for(const k of $('sbody').querySelectorAll('.pick button'))k.setAttribute('aria-pressed',k===b);$('send').disabled=false;$('send').textContent='이 카드로 공유권 쓰기'};
@@ -96,7 +99,7 @@ function paintBoard(){if(A.tv?.on()){q.fillStyle='#000';q.fillRect(0,0,1024,440)
   /* 긴 글은 폭에 맞춰 줄을 나눈다 */
   const size=b.l.length>3||b.l.join('').length>90?34:42;q.font=`${size}px ${font}`;q.fillStyle='#d5e4e6';const lines=b.l.flatMap(t=>{const o=[];let s='';for(const w of t.split(' ')){if(s&&q.measureText(s+' '+w).width>930){o.push(s);s=w}else s=s?s+' '+w:w}return[...o,s]}).slice(0,6);
   lines.forEach((t,i)=>q.fillText(t,512,(big?360:225)+i*(size+8),940));tex.needsUpdate=true}
-function gates(){const at=roomAt();rooms.forEach((r,i)=>{const o=mayEnter(i);r.gate.set(o||at===i);r.pad.color.set(o?'#3fd08f':'#8b979c');$('r'+i)?.setAttribute('fill',o?'#2fae74':'#8b979c')})}
+function gates(){rooms.forEach((r,i)=>{const o=mayEnter(i);r.gate.set(true);r.pad.color.set(o?'#3fd08f':'#8b979c');$('r'+i)?.setAttribute('fill',o?'#2fae74':'#8b979c')})}
 let shown='',gateKey='';
 function ui(){document.body.classList.toggle('inner',inner());$('hud').hidden=!inner();$('map').toggleAttribute('hidden',inner());$('map2').toggleAttribute('hidden',!inner());$('h1who').hidden=!inner()||!m.suspects||sheet!==null;
   const g=[m.ph,m.rooms,roomAt()].join();if(g!==gateKey){gateKey=g;gates()}
@@ -109,8 +112,10 @@ function set(x){const was=m;m=x;rx=performance.now();const moved=was.ph!==m.ph;
   /* 답을 맞혀 다음 질문이 열리면 이어서 보여 준다 */
   if(sheet==='form'&&m.quiz?.q?.i!==formQ){const go=!!m.quiz?.q;close();if(go)openForm()}
   if(m.share?.card&&!was.share?.card&&inner())openShared();
-  const scene=was.scene?.n!==m.scene?.n;if(moved&&m.twist&&inner()&&team)show('movie',pic(m.twist,'새로운 단서'));
-  if((moved&&['intro','reveal','result'].includes(m.ph)||(scene&&(m.ph==='reveal'||m.ph==='intro')))&&inner()&&team)openBoard();
+  const scene=was.scene?.n!==m.scene?.n;if(moved&&m.twist&&inner()&&team){cardOf='';show('movie',pic(m.twist,'새로운 단서'))}
+  /* 전광판을 크게 보고 있으면 운영자가 넘기는 장면을 따라간다 */
+  if((sheet==='movie'||sheet==='board')&&cardOf==='board'&&was.show?.n!==m.show?.n){if(m.show)openBoard();else close()}
+  if((moved&&['reveal','result'].includes(m.ph)||(scene&&m.ph==='reveal'))&&inner()&&team)openBoard();
   ui()}
 function card(x){if(!scout()||roomAt()===null)return;cardOf='room';show('card',cardHtml(x.card,`${x.round}차 조사 · 조사방 ${x.room}`))}
 
@@ -124,21 +129,20 @@ return{OX,W,D,inner,board,boardMats,running,set,card,get state(){return m},
   aborted(){close();ui()},
   bounds(){me.x=Math.min(X(W-.6),Math.max(X(.6),me.x));me.z=Math.min(D-.6,Math.max(.6,me.z))},
   prompt(){const x=lx(),r=roomAt(),z=quiz();if(!team)return'';
-    if(r!==null)return mayEnter(r)?'카드 보기':'';
+    if(r!==null)return scout()?'카드 보기':'';
     if(ph()==='meet2'&&inMeet())return m.share?.card?'공유 카드 보기':m.share?.titles?'공유권 쓰기':'';
     if(z&&inHall()){if(z.turn===team)return'답하기';if(!z.turn&&!(z.wait>0))return'도전하기'}
     if(me.z>23&&x>16&&x<26&&!running())return'나가기';
-    if(me.z<8&&scout()){const i=Math.floor(x/6);if(Math.abs(x-i*6-3)<1.5&&!mayEnter(i))return'잠김'}
-    if(me.z<10&&x>15&&x<27)return'전광판 보기';
+    if((me.z<10&&x>15&&x<27)||(m.show&&inHall()))return'전광판 보기';
     return''},
   act(){switch(this.prompt()){case'카드 보기':return wire({do:'card'});case'공유권 쓰기':return openShare();case'공유 카드 보기':return openShared();case'답하기':return openForm();
     case'도전하기':return show('ask1','<h2>정답에 도전할까요?</h2><p>질문이 차례로 나옵니다. 틀리거나 시간이 지나면 기회가 상대 팀으로 넘어가요.</p><div class="row"><button id="send">도전하기</button></div>'),$('send').onclick=()=>{close();wire({do:'claim'})};
-    case'전광판 보기':return openBoard();case'나가기':return A.leave();case'잠김':return say(m.rooms?.includes(1)?'이번 조사에서 볼 수 있는 방을 이미 골랐습니다.':'팀원이 조사한 방입니다. 초록색 방으로 가 주세요.')}},
+    case'전광판 보기':return openBoard();case'나가기':return A.leave()}},
   /* 전광판을 직접 눌렀는지 */
   tap(nx,ny){ray.setFromCamera({x:nx,y:ny},cam);if(faceM.opacity>.6&&ray.intersectObject(board).length){openBoard();return true}return false},
   tick(){if(sheet&&!inner())close();ui()},
   frame(dt,now){const r=roomAt(),k=m.ph+':'+r;
-    if(team&&r!==null&&mayEnter(r)&&!m.paused&&!sheet&&lastKey!==k&&me.z<4.9){lastKey=k;wire({do:'card'})}if(r===null)lastKey='';
+    if(team&&r!==null&&running()&&!m.paused&&!sheet&&lastKey!==k&&me.z<4.9){lastKey=k;if(scout())wire({do:'card'});else say('지금은 카드를 볼 수 없는 시간입니다.')}if(r===null)lastKey='';
     let t=null;if(team&&inner()&&running()&&!sheet){if(ph()==='meet1'&&!inMeet())t=[team==='red'?7.5:34.5,19];if(quiz()?.turn===team&&!inHall())t=[21,11]}
     pin.visible=!!t;if(t)pin.position.set(X(t[0]),2.7+Math.sin(now*.004)*.2,t[1]);
     $('dot2').setAttribute('cx',lx());$('dot2').setAttribute('cy',me.z)}
