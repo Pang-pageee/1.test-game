@@ -22,10 +22,16 @@ const inHall=(p,i)=>inside(p,HALLS[i])||(i===0&&in1(p));
 /* 전광판 영상: videos 폴더의 파일만 튼다. 참가자는 지금 틀어 둔 영상의 임시 주소만 받는다 */
 const VDIR=path.join(path.dirname(ROOT),'videos'),VTYPE={'.mp4':'video/mp4','.m4v':'video/mp4','.mov':'video/mp4','.webm':'video/webm'},VMAX=1024**3;
 const videoFiles=()=>{try{return fs.readdirSync(VDIR,{withFileTypes:true}).filter(e=>e.isFile()&&VTYPE[path.extname(e.name).toLowerCase()]).map(e=>e.name).sort((a,b)=>a.localeCompare(b,'ko'))}catch{return[]}};
+/* 휴대폰에서 검게 나올 수 있는 아이폰 고효율(HEVC) 영상을 찾는다. MP4의 moov 칸에 적힌 형식 이름만 읽는다 */
+const heavy=new Map();
+function hevc(name){let fd;try{const f=path.join(VDIR,name),{size,mtimeMs}=fs.statSync(f),k=name+size+mtimeMs;if(heavy.has(k))return heavy.get(k);let bad=false;fd=fs.openSync(f,'r');const h=Buffer.alloc(16);
+  for(let at=0,i=0;at+8<=size&&i<200;i++){fs.readSync(fd,h,0,16,at);let n=h.readUInt32BE(0);if(n===1)n=Number(h.readBigUInt64BE(8));if(n===0)n=size-at;if(n<8)break;
+    if(h.toString('latin1',4,8)==='moov'){const b=Buffer.alloc(Math.min(n,size-at,32<<20));fs.readSync(fd,b,0,b.length,at);bad=['hvc1','hev1','dvh1','dvhe'].some(t=>b.includes(t,0,'latin1'));break}at+=n}
+  heavy.set(k,bad);return bad}catch{return false}finally{if(fd!==undefined)fs.closeSync(fd)}}
 const video={state:'off',id:'',name:'',pos:0,at:0};
 const videoPos=()=>video.state==='play'?video.pos+Date.now()-video.at:video.pos;
 const videoMsg=()=>({t:'video',state:video.state,id:video.id,pos:videoPos()});
-const tellVideos=ws=>{const m={t:'videos',list:videoFiles(),now:video.name};if(ws)return send(ws,m);for(const w of wss.clients)if(w.role==='gm')send(w,m)};
+const tellVideos=ws=>{const list=videoFiles(),m={t:'videos',list,now:video.name,hevc:list.filter(hevc)};if(ws)return send(ws,m);for(const w of wss.clients)if(w.role==='gm')send(w,m)};
 function setVideo(state,pos=0){Object.assign(video,{state,pos,at:Date.now()});if(state==='off')video.id=video.name=''}
 function sendVideo(q,r,id){if(!video.id||id!==video.id){r.writeHead(404);return r.end()}
   const f=path.join(VDIR,video.name),size=fs.statSync(f).size,h={'X-Video-Size':size,'Content-Type':VTYPE[path.extname(f).toLowerCase()],'Accept-Ranges':'bytes','Cache-Control':'private, max-age=3600'};

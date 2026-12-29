@@ -39,7 +39,7 @@ function tick(){if(!tm)return;const on=tm.state!=='off',s=Math.ceil(leftMs()/100
 setInterval(tick,200);
 const H={
   timer,
-  video:m=>A.tv?.set(m),h1:m=>A.game.set(m),h1card:m=>A.game.card(m),h1say:m=>say(m.text,5000),
+  video:m=>A.tv?.set(m),h1:m=>A.game.set(m),h1gm:m=>WATCH&&A.cue(m),h1card:m=>A.game.card(m),h1say:m=>say(m.text,5000),
   lobby(m){login=m.login||'';if(!$('join').hidden&&away())return;teams.forEach(t=>{const full=m.max>0&&m[t]>=m.max;tb(t).disabled=full;tb(t).lastElementChild.textContent=full?`${m.max}명 마감`:m.max>0?`${m[t]} / ${m.max}명`:`${m[t]}명`;if(full&&team===t){team=null;tb(t).setAttribute('aria-pressed',false)}})},
   you(m){const first=!id;keep(m.token);mine(m.me);form(false);if(m.again)say(`${m.me.name}님, 쓰던 팀과 캐릭터로 다시 들어왔습니다.`,5000);else if(first)say(`${m.me.name}님, 광장에 도착했습니다. 가고 싶은 쪽을 누르고 있으면 걸어갑니다.`,5000);else if(tries)say('다시 연결되었습니다.')
     tries=0},
@@ -63,4 +63,4 @@ return{frame(dt,now){
   if(id&&ws.readyState===1&&now-sent>80){const s=[me.x.toFixed(2),me.z.toFixed(2),me.yaw.toFixed(2)].join();if(s!==lastSent||now-sent>2000){ws.send(JSON.stringify({t:'m',x:me.x,z:me.z,yaw:me.yaw}));lastSent=s;sent=now}}
   for(const o of others.values()){const dx=o.tx-o.x,dz=o.tz-o.z,l=Math.hypot(dx,dz),q=l>6?1:Math.min(1,dt*11);o.x+=dx*q;o.z+=dz*q;o.yaw+=Math.atan2(Math.sin(o.ty-o.yaw),Math.cos(o.ty-o.yaw))*Math.min(1,dt*12);
     o.step=l>.06?o.step+dt*11:0;const w=Math.sin(o.step)*.7;o.legs[0].rotation.x=w;o.legs[1].rotation.x=-w;o.arms[0].rotation.x=-w;o.arms[1].rotation.x=w;o.g.position.set(o.x,0,o.z);o.g.rotation.y=o.yaw}},
-  others,get id(){return id},ws:()=>ws}}
+  h1:(d,x)=>{if(ws?.readyState===1)ws.send(JSON.stringify({t:'h1',do:d,...x}))},others,get id(){return id},ws:()=>ws}}

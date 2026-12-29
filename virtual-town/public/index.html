@@ -143,9 +143,19 @@ body.inner #timer{top:104px}
 #tv.big{inset:0;width:auto;height:auto;opacity:1;pointer-events:auto;background:#000;z-index:5}
 #tv.big #tvclose{display:block;position:absolute;right:12px;top:12px;background:var(--card)}
 #tvbar{position:absolute;left:12px;bottom:12px;display:flex;gap:8px;z-index:6}#tvbar button{background:var(--card);font-weight:600}
-#tv.big+#tvbar #tvbig{display:none}
+#tv.big~#tvbar #tvbig{display:none}
 </style>
 <div id="tv"><video id="tvv" playsinline webkit-playsinline preload="auto" disablepictureinpicture></video><span id="tvload" role="status" hidden>영상을 불러오는 중입니다</span><button id="tvclose">닫기</button></div>
+<style>
+/* 관전 화면의 진행 버튼: 운영자가 전광판을 보면서 넘긴다 */
+#cue{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:8px;padding:8px;border-radius:16px;background:var(--ink);color:#fff;max-width:calc(100vw - 16px)}
+#cue[hidden]{display:none}#cue button{min-height:52px;padding:0 16px;font:400 19px/1.1 "Do Hyeon",sans-serif;background:var(--card);color:var(--ink);white-space:nowrap}#cue #cgo{background:var(--sun);min-width:150px}#cue button:disabled{opacity:.4}
+#cue b{font:400 18px/1.15 "Do Hyeon",sans-serif;text-align:center;min-width:64px;padding:0 4px;word-break:keep-all}
+@media(max-width:560px){#cue{gap:6px;padding:6px}#cue button{padding:0 10px;font-size:16px}#cue #cgo{min-width:112px}#cue b{font-size:15px;min-width:44px}body:has(#cue:not([hidden])) #tvbar{bottom:88px}}
+/* 장면을 크게 봐도 진행 버튼이 그림을 가리지 않게 아래를 비운다 */
+body:has(#cue:not([hidden])) #sheet:has(.clue){bottom:82px}
+</style>
+<div id="cue" role="group" aria-label="진행" hidden><button id="cback">이전</button><b id="cnow"></b><button id="cskip"></button><button id="cgo"></button></div>
 <div id="tvbar" hidden><button id="tvbig">영상 크게 보기</button><button id="tvsound">소리 끄기</button></div>
 <style>
 /* 게임관 전환: 원이 닫혔다가 큰 공간으로 열린다 */
@@ -464,7 +474,18 @@ game=crime({tv,T,S,mat,box,flat,many,paint,solid,me,people,TEAM,font,say,$,V,cam
   botsHome:()=>people.forEach((p,i)=>{if(!i)return;const s=SPAWN[i];p.g.visible=true;p.g.position.set(s.x,0,s.z);p.g.rotation.y=Math.PI/4;[...p.legs,...p.arms].forEach(m=>m.rotation.x=0)})});
 tv.mount(game);
 const {net}=await import('./net.js');
-const online=net({watch:WATCH,game,tv,S,me,person,LOOK,TEAM,SPAWN,spawnAt,setDoor,say,people,setTeam:t=>game.setTeam(t),setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
+/* 운영자용 진행 버튼. 장면은 바로 넘기고, 단계가 바뀌는 버튼은 한 번 더 눌러 확인한다 */
+let cg=null;const cok={};
+function cue(m){cg=m;const s=m.show,ready=m.ph==='ready',last=s&&s.n>=m.showOf,intro=m.ph==='intro';$('cue').hidden=false;
+  $('cnow').textContent=s?`${s.n} / ${m.showOf}`:m.paused?'일시정지':m.name;$('cback').hidden=!s;$('cback').disabled=!s||s.n<2;
+  const go=s&&!last?['다음 장면',{do:'show',i:s.n,auto:false}]:ready&&!s?['게임 시작',{do:'start'},1]:intro&&!s?['사건 전개 시작',{do:'show',i:0,auto:false}]:m.next?[m.step?m.next:`${m.next} 시작`,{do:'next'},!m.step]:s?['전광판 끄기',{do:'show',i:-1}]:null;
+  const skip=intro&&!last&&m.next?[s?'건너뛰기':`${m.next} 시작`,{do:'next'},1]:null;
+  for(const[id,a]of[['cgo',go],['cskip',skip]]){const b=$(id),k=JSON.stringify(a);b.hidden=!a;if(!a||b.dataset.k===k)continue;clearTimeout(cok[id]);cok[id]=0;b.dataset.k=k;b.textContent=a[0];
+    b.onclick=()=>{if(a[2]&&!cok[id]){b.textContent='한 번 더 누르기';cok[id]=setTimeout(()=>{cok[id]=0;b.textContent=a[0]},3000);return}clearTimeout(cok[id]);cok[id]=0;b.textContent=a[0];const{do:d,...x}=a[1];online.h1(d,x)}}}
+$('cback').onclick=()=>{if(cg?.show)online.h1('show',{i:cg.show.n-2,auto:false})};
+/* 전광판에 장면이 나와 있을 때는 키보드 좌우 화살표로도 넘긴다 */
+if(WATCH)addEventListener('keydown',e=>{const s=cg?.show;if(!s||e.repeat||!['ArrowLeft','ArrowRight','PageUp','PageDown'].includes(e.code))return;e.preventDefault();e.stopImmediatePropagation();const i=s.n-1+(/Left|Up/.test(e.code)?-1:1);if(i>=0&&i<cg.showOf)online.h1('show',{i,auto:false})},true);
+const online=net({watch:WATCH,cue,game,tv,S,me,person,LOOK,TEAM,SPAWN,spawnAt,setDoor,say,people,setTeam:t=>game.setTeam(t),setHome:s=>homeAt=s,snap:()=>{snap=true;goal=null}});
 /* 관전: 큰 실내 전체를 위에서 본다 */
 if(WATCH){me.x=game.OX+21;me.z=13;me.g.visible=ring.visible=false;$('wide').click();$('open').hidden=false;$('open').textContent='가까이 보기';$('open').onclick=()=>{$('wide').click();$('open').textContent=wide?'가까이 보기':'전체 보기'};document.title='게임관1 관전'}
 window.town={online,tv,game,MAP,SPAWN,me,halls,setDoor,update,act,render:()=>R.render(S,cam),start:()=>R.setAnimationLoop(loop),stop:()=>R.setAnimationLoop(null),info:R.info,keys,cam};

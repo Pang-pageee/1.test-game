@@ -3,7 +3,8 @@ import fs from 'node:fs';import path from 'node:path';import crypto from 'node:c
 export const PHASES=['ready','intro','scout1','meet1','scout2','meet2','quiz','reveal','result'];
 const NAME={ready:'게임 준비',intro:'사건 소개',scout1:'1차 조사',meet1:'1차 회의',scout2:'2차 조사',meet2:'최종 회의',quiz:'정답 대결',reveal:'진상 공개',result:'결과'};
 const TEAMS=['red','blue'],KO={red:'레드팀',blue:'블루팀'},other=t=>t==='red'?'blue':'red';
-const SEC={intro:120,scout1:300,meet1:600,scout2:300,meet2:600,scene:45,turn:180,share:60,again:120};
+/* 단계 시간(초). 조사와 회의는 사건 파일의 minutes(분)로만 바꾼다. 예전 사건 파일의 seconds에 남은 5분, 10분은 쓰지 않는다 */
+const SEC={scout1:900,meet1:1200,scout2:900,meet2:1200,scene:45,turn:180,share:60,again:120};
 /* 사건 파일이 없으면 견본으로 돌아간다 */
 const sample=()=>({title:'견본 사건',intro:['사건 파일(case-hall1.json)이 없어 견본으로 진행합니다.'],suspects:[1,2,3,4,5,6,7].map(n=>({name:`용의자 ${n}`,role:'관계',height:170,hand:'오른손'})),
   cards:[1,2].map(r=>[1,2,3,4,5,6,7].map(n=>({title:`${r}차 카드 ${n}`,text:['단서가 들어갈 자리']}))),
@@ -40,7 +41,7 @@ const movie=()=>typeof C.intro[0]==='object';
 const fresh=()=>({i:0,left:0,paused:false,scene:0,show:null,picks:[{red:{},blue:{}},{red:{},blue:{}}],share:{red:null,blue:null},hints:[],winner:null,
   quiz:{turn:null,left:0,passed:false,wait:0,prog:{red:0,blue:0},pub:0,fin:{red:null,blue:null},first:null}});
 st=fresh();
-const ph=()=>PHASES[st.i],running=()=>st.i>0,sec=k=>C.seconds?.[k]??SEC[k],LAST=()=>C.questions.length-1;
+const ph=()=>PHASES[st.i],running=()=>st.i>0,sec=k=>/^(scout|meet)/.test(k)?(C.minutes?.[k]>0?C.minutes[k]*60:SEC[k]):C.seconds?.[k]??SEC[k],LAST=()=>C.questions.length-1;
 const team=t=>[...players.values()].filter(p=>p.team===t),round=()=>ph()==='scout1'?0:ph()==='scout2'?1:-1;
 /* 팀이 7명보다 적으면 한 사람이 볼 수 있는 방을 늘려 7장을 모두 볼 수 있게 한다 */
 const quota=t=>Math.max(1,Math.ceil(7/Math.max(1,team(t).filter(p=>p.ws).length)));
@@ -62,7 +63,7 @@ function state(p){const r=round(),z=st.quiz,s=p&&st.share[p.team],m={t:'h1',ph:p
   if(ph()==='reveal')m.scene={...C.reveal[st.scene],img:url(C.reveal[st.scene].image),n:st.scene+1,of:C.reveal.length};
   if(ph()==='result')m.answers=C.questions.map(q=>({q:q.q,a:q.options[q.answer]}));
   return m}
-function gmState(){const nm=id=>players.get(id)?.name||'',z=st.quiz;return{t:'h1gm',ph:ph(),name:NAME[ph()],next:running()&&st.i<PHASES.length-1?(more()?'다음 장면':NAME[PHASES[st.i+1]]):'',left:st.left,paused:st.paused,why,title:C.title,
+function gmState(){const nm=id=>players.get(id)?.name||'',z=st.quiz;return{t:'h1gm',ph:ph(),name:NAME[ph()],step:more(),next:running()&&st.i<PHASES.length-1?(more()?'다음 장면':NAME[PHASES[st.i+1]]):'',left:st.left,paused:st.paused,why,title:C.title,
   picks:st.picks.map((_,r)=>Object.fromEntries(TEAMS.map(t=>[t,[0,1,2,3,4,5,6].map(i=>nm(owner(r,t,i)))]))),share:Object.fromEntries(TEAMS.map(t=>[t,st.share[t]?.card.title||''])),
   one,hints:st.hints,hintList:C.hints,canHint:quizOn(),show:st.show&&{n:st.show.i+1,auto:st.show.auto,image:C.intro[st.show.i]?.image||''},showOf:movie()?C.intro.length:1,quiz:{turn:z.turn,left:z.left,wait:z.wait,prog:z.prog,first:z.first},total:C.questions.length,winner:st.winner,cards:C.cards.map(l=>l.map(k=>({title:k.title,text:k.text,image:k.image||'',changed:k.orig!==undefined,image2:k.image2||'',changed2:k.orig2!==undefined}))),questions:C.questions.map(q=>({q:q.q,a:q.options[q.answer]}))}}
 const scenes=()=>ph()==='reveal'?C.reveal:null,more=()=>st.scene<(scenes()?.length||0)-1,sceneSec=()=>scenes()?.[st.scene].sec||sec('scene');
