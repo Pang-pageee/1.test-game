@@ -69,7 +69,9 @@ $('sclose').onclick=close;
 /* 그림 단서: 화면에 꽉 채우고, 누르면 크게 본다 */
 const pic=(src,alt)=>`<div class="clue"><img src="${esc(src)}" alt="${esc(alt)}" draggable="false"></div>`;
 $('sheet').addEventListener('click',e=>{const b=e.target.closest('.clue');if(!b)return;const r=e.target.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height,on=b.classList.toggle('zoom');if(on){b.scrollLeft=x*b.scrollWidth-b.clientWidth/2;b.scrollTop=y*b.scrollHeight-b.clientHeight/2}});
-const cardHtml=(c,small)=>c.img?pic(c.img,c.title):`<small>${esc(small)}</small><h2>${esc(c.title)}</h2><ul>${c.text.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`;
+/* 둘째 장이 있으면 버튼으로 넘겨 본다 */
+$('sheet').addEventListener('click',e=>{const b=e.target.closest('#flip');if(!b)return;const i=$('sbody').querySelector('.clue img'),two=b.dataset.p==='1';b.dataset.p=two?'2':'1';i.src=two?b.dataset.b:b.dataset.a;i.parentElement.classList.remove('zoom');b.textContent=two?'첫째 장 보기 (2/2)':'둘째 장 보기 (1/2)'});
+const cardHtml=(c,small)=>c.img?pic(c.img,c.title)+(c.img2?`<button id="flip" data-p="1" data-a="${esc(c.img)}" data-b="${esc(c.img2)}">둘째 장 보기 (1/2)</button>`:''):`<small>${esc(small)}</small><h2>${esc(c.title)}</h2><ul>${c.text.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`;
 function boardData(){const p=ph(),z=quiz();
   if(m.show)return{h:m.show.h||'사건 전개',l:m.show.l||[],img:m.show.img};
   if(p==='intro')return{h:m.title,l:[tip()]};

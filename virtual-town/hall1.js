@@ -9,7 +9,7 @@ const sample=()=>({title:'견본 사건',intro:['사건 파일(case-hall1.json)�
   cards:[1,2].map(r=>[1,2,3,4,5,6,7].map(n=>({title:`${r}차 카드 ${n}`,text:['단서가 들어갈 자리']}))),
   questions:[1,2,3,4,5].map(n=>({q:`견본 질문 ${n}`,options:['보기 1','보기 2'],answer:0})),hints:['견본 힌트'],reveal:[{title:'사건의 전말',text:'견본입니다.'}]});
 /* 사건 파일 옆의 같은 이름 폴더에 그림을 둔다. 빠진 그림은 운영자 화면에 알린다 */
-const names=c=>[...c.intro,...c.cards.flat(),...c.reveal].map(x=>x?.image).concat(c.people,c.twist).filter(Boolean);
+const names=c=>[...c.intro,...c.cards.flat(),...c.reveal].flatMap(x=>[x?.image,x?.image2]).concat(c.people,c.twist).filter(Boolean);
 function images(c,file){const dir=file.replace(/\.json$/i,''),m=new Map(),miss=[];for(const n of new Set(names(c))){try{if(path.basename(n)!==n)throw 0;m.set(n,{buf:fs.readFileSync(path.join(dir,n)),id:crypto.randomBytes(12).toString('base64url'),type:/\.png$/i.test(n)?'image/png':'image/jpeg'})}catch{miss.push(n)}}return{m,miss}}
 export function loadCase(file){let c;try{c=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''))}catch(e){return{c:sample(),broken:e.code!=='ENOENT',why:e.code==='ENOENT'?'사건 파일이 없어 견본으로 진행합니다. case-hall1.json을 virtual-town 폴더에 넣어 주세요.':'사건 파일을 읽지 못해 견본으로 진행합니다. case-hall1.json의 쉼표와 따옴표를 확인해 주세요.'}}
   const A=Array.isArray,str=s=>typeof s==='string',ok=c&&str(c.title)&&A(c.intro)&&A(c.suspects)&&A(c.cards)&&c.cards.length===2&&c.cards.every(r=>A(r)&&r.length===7&&r.every(k=>k&&str(k.title)&&A(k.text)))&&A(c.questions)&&c.questions.length>=2&&c.questions.every(q=>q&&str(q.q)&&A(q.options)&&Number.isInteger(q.answer)&&q.answer>=0&&q.answer<q.options.length)&&A(c.hints)&&A(c.reveal)&&c.reveal.length>0;
@@ -19,19 +19,21 @@ export function hall1({players,gms,send,file,box,place,open,stopVideo}){
 let C,why,broken,IMG,st,one=true; /* one: 한 사람이 방 하나만, 끄면 누구나 모든 방 */
 function load(){({c:C,why,broken}=loadCase(file));const r=images(C,file);IMG=r.m;if(r.miss.length)why=`${path.basename(file).replace(/\.json$/i,'')} 폴더에 그림이 없습니다: ${r.miss.slice(0,4).join(', ')}${r.miss.length>4?` 외 ${r.miss.length-4}개`:''}`}
 load();
-const url=n=>n&&IMG.has(n)?'/clue/'+IMG.get(n).id:'',view=k=>({title:k.title,text:k.text,img:url(k.image)});
+const url=n=>n&&IMG.has(n)?'/clue/'+IMG.get(n).id:'',view=k=>({title:k.title,text:k.text,img:url(k.image),img2:url(k.image2)}),has=(k,n)=>k.image===n||k.image2===n;
 /* 그림 주소는 지금 볼 수 있는 단계에서만 열린다 */
-function clue(id){for(const[n,g]of IMG)if(g.id===id){const r=round(),open=(st.show&&(C.intro[st.show.i]?.image===n))||running()&&(n===C.people||(st.i>=PHASES.indexOf('scout2')&&n===C.twist)||(r>=0&&!st.paused&&C.cards[r].some(k=>k.image===n))||TEAMS.some(t=>st.share[t]?.left>0&&st.share[t].card.image===n)||(ph()==='reveal'&&C.reveal.some(k=>k.image===n)));return open?g:null}return null}
+function clue(id){for(const[n,g]of IMG)if(g.id===id){const r=round(),open=(st.show&&(C.intro[st.show.i]?.image===n))||running()&&(n===C.people||(st.i>=PHASES.indexOf('scout2')&&n===C.twist)||(r>=0&&!st.paused&&C.cards[r].some(k=>has(k,n)))||TEAMS.some(t=>st.share[t]?.left>0&&has(st.share[t].card,n))||(ph()==='reveal'&&C.reveal.some(k=>k.image===n)));return open?g:null}return null}
 /* 운영자가 카드를 바꾸면 사건 파일과 그림 폴더에 저장한다. 읽지 못한 사건 파일은 덮어쓰지 않는다 */
 const dir=file.replace(/\.json$/i,'');
 function save(){if(broken)throw new Error('사건 파일에 문제가 있어 저장할 수 없습니다. 먼저 case-hall1.json을 고쳐 주세요.');const t=file+'.tmp';fs.writeFileSync(t,JSON.stringify(C,null,1));fs.renameSync(t,file);if(!IMG.size||/견본/.test(why))why=''}
 function drop(n){if(/^up-/.test(n||'')){IMG.delete(n);fs.rmSync(path.join(dir,n),{force:true})}}
-function setCard(r,n,buf){const c=C.cards[r]?.[n];if(!c)throw new Error('없는 카드입니다.');
+/* 방 하나에 그림을 두 장까지 넣는다. s가 2면 둘째 장 */
+const slot=s=>+s===2?['image2','orig2']:['image','orig'];
+function setCard(r,n,buf,s){const c=C.cards[r]?.[n],[I,O]=slot(s);if(!c)throw new Error('없는 카드입니다.');
   const png=buf.length>8&&buf.readUInt32BE(0)===0x89504e47,jpg=buf.length>3&&buf[0]===0xff&&buf[1]===0xd8;if(!png&&!jpg)throw new Error('JPG나 PNG 그림만 올릴 수 있습니다.');
-  if(broken)save();const name=`up-${r+1}-${n+1}-${crypto.randomBytes(4).toString('hex')}.${png?'png':'jpg'}`,old=c.image||'';fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,name),buf);
-  c.orig??=old;c.image=name;IMG.set(name,{buf,id:crypto.randomBytes(12).toString('base64url'),type:png?'image/png':'image/jpeg'});save();drop(old);push()}
+  if(broken)save();const name=`up-${r+1}-${n+1}-${crypto.randomBytes(4).toString('hex')}.${png?'png':'jpg'}`,old=c[I]||'';fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,name),buf);
+  c[O]??=old;c[I]=name;IMG.set(name,{buf,id:crypto.randomBytes(12).toString('base64url'),type:png?'image/png':'image/jpeg'});save();drop(old);push()}
 function edit(m){const c=C.cards[m.r]?.[m.n],text=String(m.text??'').replace(/[\u0000-\u001f]/g,' ').trim();
-  if(m.do==='cardReset'&&c&&c.orig!==undefined){const old=c.image;if(c.orig)c.image=c.orig;else delete c.image;delete c.orig;save();drop(old);push()}
+  const[I,O]=slot(m.s);if(m.do==='cardReset'&&c&&c[O]!==undefined){const old=c[I];if(c[O])c[I]=c[O];else delete c[I];delete c[O];save();drop(old);push()}
   if(m.do==='cardTitle'&&c&&text){c.title=text.slice(0,30);save();push()}
   if(m.do==='hintText'&&C.hints[m.n]!==undefined&&text){C.hints[m.n]=text.slice(0,120);save();push()}}
 const movie=()=>typeof C.intro[0]==='object';
@@ -62,7 +64,7 @@ function state(p){const r=round(),z=st.quiz,s=p&&st.share[p.team],m={t:'h1',ph:p
   return m}
 function gmState(){const nm=id=>players.get(id)?.name||'',z=st.quiz;return{t:'h1gm',ph:ph(),name:NAME[ph()],next:running()&&st.i<PHASES.length-1?(more()?'다음 장면':NAME[PHASES[st.i+1]]):'',left:st.left,paused:st.paused,why,title:C.title,
   picks:st.picks.map((_,r)=>Object.fromEntries(TEAMS.map(t=>[t,[0,1,2,3,4,5,6].map(i=>nm(owner(r,t,i)))]))),share:Object.fromEntries(TEAMS.map(t=>[t,st.share[t]?.card.title||''])),
-  one,hints:st.hints,hintList:C.hints,canHint:quizOn(),show:st.show&&{n:st.show.i+1,auto:st.show.auto,image:C.intro[st.show.i]?.image||''},showOf:movie()?C.intro.length:1,quiz:{turn:z.turn,left:z.left,wait:z.wait,prog:z.prog,first:z.first},total:C.questions.length,winner:st.winner,cards:C.cards.map(l=>l.map(k=>({title:k.title,text:k.text,image:k.image||'',changed:k.orig!==undefined}))),questions:C.questions.map(q=>({q:q.q,a:q.options[q.answer]}))}}
+  one,hints:st.hints,hintList:C.hints,canHint:quizOn(),show:st.show&&{n:st.show.i+1,auto:st.show.auto,image:C.intro[st.show.i]?.image||''},showOf:movie()?C.intro.length:1,quiz:{turn:z.turn,left:z.left,wait:z.wait,prog:z.prog,first:z.first},total:C.questions.length,winner:st.winner,cards:C.cards.map(l=>l.map(k=>({title:k.title,text:k.text,image:k.image||'',changed:k.orig!==undefined,image2:k.image2||'',changed2:k.orig2!==undefined}))),questions:C.questions.map(q=>({q:q.q,a:q.options[q.answer]}))}}
 const scenes=()=>ph()==='reveal'?C.reveal:null,more=()=>st.scene<(scenes()?.length||0)-1,sceneSec=()=>scenes()?.[st.scene].sec||sec('scene');
 const tell=p=>send(p.ws,state(p));
 const tellGm=w=>{for(const g of w?[w]:gms()){send(g,state(null));send(g,gmState())}};

@@ -66,7 +66,7 @@ const duel=hall1({players,gms:()=>[...wss.clients].filter(w=>w.role==='gm'),send
 function saveCard(q,r,u){const end=(c,t)=>{if(!r.headersSent)r.writeHead(c,{'Content-Type':'text/plain; charset=utf-8',Connection:'close'});r.end(t)};
   if(q.method!=='POST'||u.searchParams.get('key')!==GM_KEY)return end(403,'운영자만 올릴 수 있습니다.');
   const l=[];let n=0;q.on('error',()=>{});q.on('data',c=>{if((n+=c.length)>8*1024**2){end(413,'그림은 8MB까지 올릴 수 있습니다.');return q.destroy()}l.push(c)});
-  q.on('end',()=>{try{duel.setCard(+u.searchParams.get('r'),+u.searchParams.get('n'),Buffer.concat(l));end(200,'ok')}catch(e){end(400,/[가-힣]/.test(e.message)?e.message:'그림을 저장하지 못했습니다.')}})}
+  q.on('end',()=>{try{duel.setCard(+u.searchParams.get('r'),+u.searchParams.get('n'),Buffer.concat(l),u.searchParams.get('s'));end(200,'ok')}catch(e){end(400,/[가-힣]/.test(e.message)?e.message:'그림을 저장하지 못했습니다.')}})}
 const inside=(p,h)=>p.x>h.x0&&p.x<h.x1&&p.z>h.z0&&p.z<h.z1;
 function addresses(){const a=[];for(const[n,l]of Object.entries(os.networkInterfaces()))for(const i of l||[])if(i.family==='IPv4'&&!i.internal)a.push({ip:i.address,s:(/virtual|vmware|vethernet|docker|wsl|tailscale|zerotier|bridge|br-|utun/i.test(n)?10:0)+(i.address.startsWith('192.168.')?0:i.address.startsWith('10.')?1:i.address.startsWith('169.254.')?20:3)});
   return[...(tunnel?[tunnel]:[]),...a.sort((x,y)=>x.s-y.s).map(x=>`http://${x.ip}:${PORT}`)]}
